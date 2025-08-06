@@ -5,12 +5,14 @@ import (
 
 	"atlas-tray/internal/config"
 	"atlas-tray/internal/icon"
+	"atlas-tray/internal/launcher"
 )
 
 // App struct
 type App struct {
 	configManager *config.Manager
 	iconExtractor *icon.Extractor
+	launcher      *launcher.Launcher
 }
 
 // NewApp creates a new App application struct
@@ -18,6 +20,7 @@ func NewApp() *App {
 	return &App{
 		configManager: config.NewManager(),
 		iconExtractor: icon.New(),
+		launcher:      launcher.New(),
 	}
 }
 
@@ -103,5 +106,34 @@ func (a *App) GetIconPathForEntry(executablePath, customIconPath string) string 
 		return ""
 	}
 	return iconPath
+}
+
+// LaunchEntry launches a MapleStory installation by region and entry index
+// Returns an error message string if launch fails, empty string on success
+func (a *App) LaunchEntry(region string, index int) string {
+	config := a.configManager.GetConfig()
+	if config == nil {
+		return "Configuration not loaded"
+	}
+
+	regionEntries, exists := (*config)[region]
+	if !exists {
+		return fmt.Sprintf("Region '%s' not found", region)
+	}
+
+	if index < 0 || index >= len(regionEntries) {
+		return fmt.Sprintf("Entry index %d out of range for region '%s'", index, region)
+	}
+
+	entry := regionEntries[index]
+	
+	// Launch the executable
+	err := a.launcher.Launch(entry.Path, entry.Args)
+	if err != nil {
+		return fmt.Sprintf("Failed to launch '%s': %v", entry.Name, err)
+	}
+
+	fmt.Printf("Successfully launched '%s' from region '%s'\n", entry.Name, region)
+	return ""
 }
 

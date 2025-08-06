@@ -5,7 +5,7 @@ import EntryList from '../entries/EntryList';
 interface RegionSectionProps {
   regionName: string;
   entries: InstallationEntry[];
-  onLaunchEntry: (entry: InstallationEntry) => void;
+  onLaunchEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
   onEditEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
   onDeleteEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
   onReorderEntries: (regionName: string, entries: InstallationEntry[]) => void;

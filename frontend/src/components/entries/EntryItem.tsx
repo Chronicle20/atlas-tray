@@ -7,7 +7,7 @@ interface EntryItemProps {
   entry: InstallationEntry;
   regionName: string;
   entryIndex: number;
-  onLaunchEntry: (entry: InstallationEntry) => void;
+  onLaunchEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
   onEditEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
   onDeleteEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
 }
@@ -45,7 +45,7 @@ const EntryItem: React.FC<EntryItemProps> = ({
   }, [entry.path, entry.icon, isLoadingIcon]);
 
   const handleLaunch = () => {
-    onLaunchEntry(entry);
+    onLaunchEntry(regionName, entryIndex, entry);
   };
 
   const handleEdit = (e: React.MouseEvent) => {

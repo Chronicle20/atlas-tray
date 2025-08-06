@@ -19,6 +19,8 @@ export function GetSettings(): Promise<config.Settings>;
 
 export function Greet(arg1: string): Promise<string>;
 
+export function LaunchEntry(arg1: string, arg2: number): Promise<string>;
+
 export function MoveEntry(arg1: string, arg2: number, arg3: number): Promise<void>;
 
 export function RenameRegion(arg1: string, arg2: string): Promise<void>;

@@ -34,10 +34,14 @@ function App() {
         }
     };
 
-    const handleLaunchEntry = async (entry: InstallationEntry) => {
+    const handleLaunchEntry = async (regionName: string, entryIndex: number, entry: InstallationEntry) => {
         try {
-            // TODO: Implement launch functionality via backend
-            console.log('Launching entry:', entry);
+            const errorMessage = await WailsApp.LaunchEntry(regionName, entryIndex);
+            if (errorMessage) {
+                setError(errorMessage);
+            } else {
+                console.log(`Successfully launched '${entry.name}' from region '${regionName}'`);
+            }
         } catch (err) {
             setError(`Failed to launch ${entry.name}: ${err}`);
         }
