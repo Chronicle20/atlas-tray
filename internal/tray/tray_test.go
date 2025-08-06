@@ -16,7 +16,7 @@ func TestNew(t *testing.T) {
 // Test Initialize method
 func TestTrayManager_Initialize(t *testing.T) {
 	tm := New(nil, nil)
-	
+
 	err := tm.Initialize()
 	if err != nil {
 		t.Errorf("Initialize should not return error: %v", err)
