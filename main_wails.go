@@ -78,15 +78,16 @@ func main() {
 	}()
 	
 	// Try to create system tray safely
-	systemTray, err := func() (*application.SystemTray, error) {
+	systemTray, err := func() (tray *application.SystemTray, err error) {
 		defer func() {
 			if r := recover(); r != nil {
 				// Convert panic to error
+				tray = nil
 				err = fmt.Errorf("system tray creation failed: %v", r)
 			}
 		}()
 		
-		tray := app.SystemTray.New()
+		tray = app.SystemTray.New()
 		if tray == nil {
 			return nil, fmt.Errorf("failed to create system tray")
 		}
