@@ -74,8 +74,8 @@ type MockMenu struct {
 }
 
 type MockMenuItem struct {
-	text     string
-	onClick  interface{}
+	text        string
+	onClick     interface{}
 	isSeparator bool
 }
 
@@ -157,25 +157,25 @@ func TestEmbeddedIcon(t *testing.T) {
 func TestTrayManager_Creation(t *testing.T) {
 	// We can't easily test the Initialize method without mocking Wails extensively,
 	// but we can test that the struct can be created and basic operations work
-	
+
 	tm := &TrayManager{}
-	
+
 	// Test that the struct exists and can hold values
 	if tm == nil {
 		t.Error("TrayManager should not be nil")
 	}
-	
+
 	// Test that we can set fields
 	mockApp := &MockApp{}
 	mockWindow := &MockWebviewWindow{}
-	
+
 	tm.app = mockApp
 	tm.window = mockWindow
-	
+
 	if tm.app != mockApp {
 		t.Error("App field should be settable")
 	}
-	
+
 	if tm.window != mockWindow {
 		t.Error("Window field should be settable")
 	}

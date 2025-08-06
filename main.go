@@ -67,6 +67,9 @@ func main() {
 		appInstance.UpdateWindowState(pos.X, pos.Y, size.Width, size.Height)
 	})
 
+	// Set context for runtime operations
+	appInstance.SetContext(context.Background())
+
 	// Bind our app instance to the window
 	window.RegisterService("app", appInstance)
 

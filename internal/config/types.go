@@ -2,9 +2,9 @@ package config
 
 // Settings represents the application settings stored in settings.json
 type Settings struct {
-	ConfigPath           string        `json:"configPath"`
-	Window               WindowState   `json:"window"`
-	MinimizeToTrayOnClose bool         `json:"minimizeToTrayOnClose"`
+	ConfigPath            string      `json:"configPath"`
+	Window                WindowState `json:"window"`
+	MinimizeToTrayOnClose bool        `json:"minimizeToTrayOnClose"`
 }
 
 // WindowState represents the saved window position and size

@@ -23,7 +23,7 @@ func (l *Launcher) Launch(executablePath, args string) error {
 	}
 
 	var cmd *exec.Cmd
-	
+
 	// Parse command-line arguments if provided
 	if args != "" {
 		argSlice := parseArgs(args)
@@ -34,7 +34,7 @@ func (l *Launcher) Launch(executablePath, args string) error {
 
 	// Set the working directory to the executable's directory
 	cmd.Dir = getExecutableDir(executablePath)
-	
+
 	// Start the process without waiting for it to complete
 	return cmd.Start()
 }

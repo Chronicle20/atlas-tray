@@ -3,9 +3,10 @@ package icon
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 )
-
 
 // Extractor handles extracting icons from executables
 type Extractor struct{}
@@ -32,12 +33,35 @@ func (e *Extractor) ValidateCustomIcon(iconPath string) error {
 		return nil // Empty path is valid (no custom icon)
 	}
 
-	if _, err := os.Stat(iconPath); os.IsNotExist(err) {
+	fileInfo, err := os.Stat(iconPath)
+	if os.IsNotExist(err) {
 		return fmt.Errorf("custom icon file not found: %s", iconPath)
 	}
+	if err != nil {
+		return fmt.Errorf("error accessing icon file: %v", err)
+	}
 
-	// TODO: Add validation for file type (PNG, ICO, etc.)
-	
+	// If it's a directory, that's not valid for an icon
+	if fileInfo.IsDir() {
+		return fmt.Errorf("icon path is a directory, not a file: %s", iconPath)
+	}
+
+	// Validate file type (PNG, ICO, etc.)
+	ext := strings.ToLower(filepath.Ext(iconPath))
+	allowedExtensions := []string{".png", ".ico", ".bmp", ".jpg", ".jpeg"}
+
+	validExtension := false
+	for _, allowed := range allowedExtensions {
+		if ext == allowed {
+			validExtension = true
+			break
+		}
+	}
+
+	if !validExtension {
+		return fmt.Errorf("unsupported icon file format: %s (supported: %s)", ext, strings.Join(allowedExtensions, ", "))
+	}
+
 	return nil
 }
 

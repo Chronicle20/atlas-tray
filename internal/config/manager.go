@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	AppDirName      = "MapleLauncher"
-	SettingsFile    = "settings.json"
+	AppDirName        = "MapleLauncher"
+	SettingsFile      = "settings.json"
 	DefaultConfigFile = "config.json"
 )
 
@@ -33,7 +33,7 @@ func (m *Manager) LoadSettings() error {
 	}
 
 	m.settingsPath = filepath.Join(appDataDir, AppDirName, SettingsFile)
-	
+
 	// Create directory if it doesn't exist
 	dir := filepath.Dir(m.settingsPath)
 	if err := os.MkdirAll(dir, 0755); err != nil {
@@ -80,7 +80,7 @@ func (m *Manager) LoadConfig() error {
 	}
 
 	configPath := m.settings.ConfigPath
-	
+
 	// Create config file if it doesn't exist
 	if _, err := os.Stat(configPath); os.IsNotExist(err) {
 		m.config = &Config{}
@@ -129,14 +129,14 @@ func (m *Manager) UpdateWindowState(x, y, width, height int) error {
 	if m.settings == nil {
 		return fmt.Errorf("settings not loaded")
 	}
-	
+
 	m.settings.Window = WindowState{
 		X:      x,
 		Y:      y,
 		Width:  width,
 		Height: height,
 	}
-	
+
 	return m.SaveSettings()
 }
 
@@ -210,7 +210,7 @@ func (m *Manager) MoveEntry(region string, fromIndex, toIndex int) error {
 	if toIndex > fromIndex {
 		toIndex-- // Adjust index after removal
 	}
-	
+
 	entries = append(entries[:toIndex], append([]InstallationEntry{entry}, entries[toIndex:]...)...)
 	(*m.config)[region] = entries
 
@@ -264,7 +264,7 @@ func (m *Manager) GetRegions() []string {
 // defaultSettings creates default settings
 func (m *Manager) defaultSettings(appDir string) *Settings {
 	return &Settings{
-		ConfigPath:           filepath.Join(appDir, DefaultConfigFile),
+		ConfigPath:            filepath.Join(appDir, DefaultConfigFile),
 		MinimizeToTrayOnClose: true,
 		Window: WindowState{
 			X:      100,

@@ -41,7 +41,7 @@ func TestExtractor_GetIconPath(t *testing.T) {
 
 	// Create temporary files for testing
 	tempDir := t.TempDir()
-	
+
 	// Create a mock executable
 	mockExe := filepath.Join(tempDir, "test.exe")
 	mockExeFile, err := os.Create(mockExe)
@@ -149,11 +149,11 @@ func TestNew(t *testing.T) {
 func TestExtractor_ValidateCustomIcon_EdgeCases(t *testing.T) {
 	extractor := New()
 
-	// Test with directory instead of file (should pass since directory exists)
+	// Test with directory instead of file (should fail since directory is not a valid icon)
 	tempDir := t.TempDir()
 	err := extractor.ValidateCustomIcon(tempDir)
-	if err != nil {
-		t.Errorf("Expected no error when validating existing directory, got: %v", err)
+	if err == nil {
+		t.Error("Expected error when validating directory as icon, got nil")
 	}
 
 	// Test with whitespace-only path (should fail because path doesn't exist)
@@ -169,7 +169,7 @@ func TestExtractor_ValidateCustomIcon_EdgeCases(t *testing.T) {
 		longPath += "a"
 	}
 	longPath += ".png"
-	
+
 	err = extractor.ValidateCustomIcon(longPath)
 	// This should fail because the path doesn't exist, unless the OS rejects it first
 	if err == nil {
@@ -268,7 +268,7 @@ func TestExtractor_ConcurrentAccess(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		go func() {
 			defer func() { done <- true }()
-			
+
 			// Test validation
 			err := extractor.ValidateCustomIcon(tempIcon)
 			if err != nil {
@@ -295,18 +295,18 @@ func TestExtractor_PathWithSpecialCharacters(t *testing.T) {
 
 	// Test paths with special characters
 	specialPaths := []string{
-		"test icon.png",      // space
-		"test-icon.png",      // hyphen
-		"test_icon.png",      // underscore
-		"test.icon.png",      // multiple dots
-		"test(1).png",        // parentheses
-		"test[1].png",        // brackets
-		"test{1}.png",        // braces
+		"test icon.png", // space
+		"test-icon.png", // hyphen
+		"test_icon.png", // underscore
+		"test.icon.png", // multiple dots
+		"test(1).png",   // parentheses
+		"test[1].png",   // brackets
+		"test{1}.png",   // braces
 	}
 
 	for _, specialName := range specialPaths {
 		specialPath := filepath.Join(tempDir, specialName)
-		
+
 		// Create the file
 		file, err := os.Create(specialPath)
 		if err != nil {

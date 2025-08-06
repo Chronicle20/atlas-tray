@@ -14,20 +14,20 @@ import (
 )
 
 var (
-	shell32        = syscall.NewLazyDLL("shell32.dll")
-	user32         = syscall.NewLazyDLL("user32.dll")
-	gdi32          = syscall.NewLazyDLL("gdi32.dll")
-	extractIconExW = shell32.NewProc("ExtractIconExW")
-	destroyIcon    = user32.NewProc("DestroyIcon")
-	getIconInfo    = user32.NewProc("GetIconInfo")
-	getDC          = user32.NewProc("GetDC")
-	releaseDC      = user32.NewProc("ReleaseDC")
+	shell32            = syscall.NewLazyDLL("shell32.dll")
+	user32             = syscall.NewLazyDLL("user32.dll")
+	gdi32              = syscall.NewLazyDLL("gdi32.dll")
+	extractIconExW     = shell32.NewProc("ExtractIconExW")
+	destroyIcon        = user32.NewProc("DestroyIcon")
+	getIconInfo        = user32.NewProc("GetIconInfo")
+	getDC              = user32.NewProc("GetDC")
+	releaseDC          = user32.NewProc("ReleaseDC")
 	createCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
-	deleteDC       = gdi32.NewProc("DeleteDC")
-	selectObject   = gdi32.NewProc("SelectObject")
-	getBitmapBits  = gdi32.NewProc("GetBitmapBits")
-	getObjectW     = gdi32.NewProc("GetObjectW")
-	deleteObject   = gdi32.NewProc("DeleteObject")
+	deleteDC           = gdi32.NewProc("DeleteDC")
+	selectObject       = gdi32.NewProc("SelectObject")
+	getBitmapBits      = gdi32.NewProc("GetBitmapBits")
+	getObjectW         = gdi32.NewProc("GetObjectW")
+	deleteObject       = gdi32.NewProc("DeleteObject")
 )
 
 type ICONINFO struct {
@@ -57,7 +57,7 @@ func (e *Extractor) extractIconFromExe(executablePath string) (uintptr, error) {
 	}
 
 	var largeIcon uintptr
-	
+
 	// Extract the first large icon (32x32)
 	ret, _, _ := extractIconExW.Call(
 		uintptr(unsafe.Pointer(pathPtr)),
@@ -101,11 +101,11 @@ func (e *Extractor) iconToImage(hIcon uintptr) (image.Image, error) {
 
 	width := int(bitmap.bmWidth)
 	height := int(bitmap.bmHeight)
-	
+
 	// Create device contexts
 	screenDC, _, _ := getDC.Call(0)
 	defer releaseDC.Call(0, screenDC)
-	
+
 	memDC, _, _ := createCompatibleDC.Call(screenDC)
 	defer deleteDC.Call(memDC)
 
@@ -128,9 +128,9 @@ func (e *Extractor) iconToImage(hIcon uintptr) (image.Image, error) {
 	// Convert BGRA to RGBA and flip vertically (Windows bitmaps are bottom-up)
 	for y := 0; y < height; y++ {
 		for x := 0; x < width; x++ {
-			srcIdx := ((height - 1 - y) * width + x) * 4
-			dstIdx := (y * width + x) * 4
-			
+			srcIdx := ((height-1-y)*width + x) * 4
+			dstIdx := (y*width + x) * 4
+
 			// Convert BGRA to RGBA
 			img.Pix[dstIdx+0] = buffer[srcIdx+2] // R
 			img.Pix[dstIdx+1] = buffer[srcIdx+1] // G

@@ -11,7 +11,7 @@ import (
 func TestWindowStatePersistence(t *testing.T) {
 	// Create temporary directory for test
 	tempDir := t.TempDir()
-	
+
 	// Set APPDATA to temp dir for testing
 	originalAppData := os.Getenv("APPDATA")
 	os.Setenv("APPDATA", tempDir)
@@ -72,7 +72,7 @@ func TestWindowStatePersistence(t *testing.T) {
 func TestMinimizeToTrayBehavior(t *testing.T) {
 	// Create temporary directory for test
 	tempDir := t.TempDir()
-	
+
 	// Set APPDATA to temp dir for testing
 	originalAppData := os.Getenv("APPDATA")
 	os.Setenv("APPDATA", tempDir)

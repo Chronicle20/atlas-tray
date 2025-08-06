@@ -71,9 +71,16 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
     setArgs('');
   };
 
-  const handleFileSelect = () => {
-    // TODO: Implement file picker integration with Wails
-    console.log('File picker not yet implemented');
+  const handleFileSelect = async () => {
+    try {
+      const selectedFile = await WailsApp.OpenFileDialog();
+      if (selectedFile) {
+        setExecutablePath(selectedFile);
+      }
+    } catch (error) {
+      console.error('Failed to open file dialog:', error);
+      alert('Failed to open file dialog. Please enter the path manually.');
+    }
   };
 
   return (

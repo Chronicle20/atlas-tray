@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"fmt"
 
 	"atlas-tray/internal/config"
 	"atlas-tray/internal/icon"
 	"atlas-tray/internal/launcher"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // App struct
@@ -13,6 +15,7 @@ type App struct {
 	configManager *config.Manager
 	iconExtractor *icon.Extractor
 	launcher      *launcher.Launcher
+	ctx           context.Context
 }
 
 // NewApp creates a new App application struct
@@ -30,7 +33,7 @@ func (a *App) Initialize() {
 	if err := a.configManager.LoadSettings(); err != nil {
 		fmt.Printf("Failed to load settings: %v\n", err)
 	}
-	
+
 	if err := a.configManager.LoadConfig(); err != nil {
 		fmt.Printf("Failed to load config: %v\n", err)
 	}
@@ -126,7 +129,7 @@ func (a *App) LaunchEntry(region string, index int) string {
 	}
 
 	entry := regionEntries[index]
-	
+
 	// Launch the executable
 	err := a.launcher.Launch(entry.Path, entry.Args)
 	if err != nil {
@@ -137,3 +140,34 @@ func (a *App) LaunchEntry(region string, index int) string {
 	return ""
 }
 
+// SetContext sets the context for the app (used for Wails runtime operations)
+func (a *App) SetContext(ctx context.Context) {
+	a.ctx = ctx
+}
+
+// OpenFileDialog opens a file dialog for selecting executable files
+func (a *App) OpenFileDialog() (string, error) {
+	if a.ctx == nil {
+		return "", fmt.Errorf("context not set")
+	}
+
+	result, err := application.OpenFileDialog(a.ctx, application.OpenDialogOptions{
+		Title: "Select Executable",
+		Filters: []application.FileFilter{
+			{
+				DisplayName: "Executable Files",
+				Pattern:     "*.exe",
+			},
+			{
+				DisplayName: "All Files",
+				Pattern:     "*.*",
+			},
+		},
+	})
+
+	if err != nil {
+		return "", err
+	}
+
+	return result, nil
+}
