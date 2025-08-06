@@ -36,9 +36,10 @@ jobs:
       run: |
         cd frontend
         npm config set registry https://registry.npmjs.org/
-        npm config delete //registry.npmjs.org/:_authToken 2>/dev/null || true
+        npm config delete //registry.npmjs.org/:_authToken 2>$null || $true
         npm ci
         cd ..
+      shell: pwsh
     
     - name: Run Go tests
       run: go test ./...
