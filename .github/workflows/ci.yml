@@ -35,6 +35,7 @@ jobs:
     - name: Install frontend dependencies
       run: |
         cd frontend
+        npm config set registry https://registry.npmjs.org/
         npm ci
         cd ..
     
