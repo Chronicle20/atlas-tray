@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { InstallationEntry } from '../../types/config';
 import * as WailsApp from '../../../wailsjs/go/main/App';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Card, CardContent } from '@/components/ui/card';
+import { Folder, Loader2 } from 'lucide-react';
 
 interface AddEntryDialogProps {
   existingRegions: string[];
@@ -14,6 +20,7 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
   onSave
 }) => {
   const [regionName, setRegionName] = useState('');
+  const [isNewRegion, setIsNewRegion] = useState(true);
   const [entryName, setEntryName] = useState('');
   const [executablePath, setExecutablePath] = useState('');
   const [customIcon, setCustomIcon] = useState('');
@@ -47,9 +54,13 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    console.log('AddEntryDialog: Form submitted');
+    console.log('Form data:', { regionName, entryName, executablePath, customIcon, args, isNewRegion });
     
-    if (!regionName.trim() || !entryName.trim() || !executablePath.trim()) {
-      alert('Please fill in all required fields.');
+    const finalRegionName = regionName.trim();
+    
+    if (!finalRegionName || !entryName.trim() || !executablePath.trim()) {
+      console.error('Please fill in all required fields.');
       return;
     }
 
@@ -60,10 +71,12 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
       args: args.trim() || undefined,
     };
 
-    onSave(regionName.trim(), entry);
+    console.log('AddEntryDialog: Calling onSave with:', finalRegionName, entry);
+    onSave(finalRegionName, entry);
     
     // Reset form
     setRegionName('');
+    setIsNewRegion(true);
     setEntryName('');
     setExecutablePath('');
     setCustomIcon('');
@@ -79,150 +92,157 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
       }
     } catch (error) {
       console.error('Failed to open file dialog:', error);
-      alert('Failed to open file dialog. Please enter the path manually.');
+      // User can still enter path manually - no need for alert
     }
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <div className="bg-gray-800 rounded-lg p-6 w-full max-w-md">
-        <h2 className="text-xl font-bold text-white mb-4">Add New Installation</h2>
+    <Dialog open={true} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent className="max-w-md" onClick={(e) => e.stopPropagation()}>
+        <DialogHeader>
+          <DialogTitle>Add New Installation</DialogTitle>
+        </DialogHeader>
         
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={(e) => { e.stopPropagation(); handleSubmit(e); }} className="space-y-4">
           {/* Region Selection */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Region *
-            </label>
-            <select
-              value={regionName}
-              onChange={(e) => setRegionName(e.target.value)}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              required
-            >
-              <option value="">Select or enter new region...</option>
-              {existingRegions.map(region => (
-                <option key={region} value={region}>{region}</option>
-              ))}
-            </select>
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Region *</label>
             
-            {/* Custom region input */}
-            <input
-              type="text"
-              placeholder="Or enter new region name"
-              value={regionName}
-              onChange={(e) => setRegionName(e.target.value)}
-              className="w-full mt-2 bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
+            {existingRegions.length > 0 && (
+              <div className="flex items-center space-x-2 mb-2">
+                <Button
+                  type="button"
+                  variant={!isNewRegion ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setIsNewRegion(false)}
+                >
+                  Use Existing
+                </Button>
+                <Button
+                  type="button"
+                  variant={isNewRegion ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setIsNewRegion(true)}
+                >
+                  Create New
+                </Button>
+              </div>
+            )}
+            
+            {!isNewRegion && existingRegions.length > 0 ? (
+              <Select
+                value={regionName}
+                onChange={(e) => setRegionName(e.target.value)}
+                required
+              >
+                <option value="">Select existing region...</option>
+                {existingRegions.map(region => (
+                  <option key={region} value={region}>{region}</option>
+                ))}
+              </Select>
+            ) : (
+              <Input
+                placeholder="Enter new region name (e.g., GMS, EMS, JMS)"
+                value={regionName}
+                onChange={(e) => setRegionName(e.target.value)}
+                required
+              />
+            )}
           </div>
 
           {/* Entry Name */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Name *
-            </label>
-            <input
-              type="text"
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Name *</label>
+            <Input
+              placeholder="e.g., v97, 1.2.347, Official"
               value={entryName}
               onChange={(e) => setEntryName(e.target.value)}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              placeholder="e.g., v97, 1.2.347"
               required
             />
           </div>
 
           {/* Executable Path */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Executable Path *
-            </label>
-            <div className="flex">
-              <input
-                type="text"
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Executable Path *</label>
+            <div className="flex space-x-2">
+              <Input
+                placeholder="C:\\Games\\MapleStory\\MapleStory.exe"
                 value={executablePath}
                 onChange={(e) => setExecutablePath(e.target.value)}
-                className="flex-grow bg-gray-700 border border-gray-600 rounded-l px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                placeholder="C:\\Games\\MapleStory\\..."
+                className="flex-1"
                 required
               />
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 onClick={handleFileSelect}
-                className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-r text-white transition-colors"
+                className="flex-shrink-0"
               >
-                Browse
-              </button>
+                <Folder className="w-4 h-4" />
+              </Button>
             </div>
           </div>
 
           {/* Custom Icon */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Custom Icon (Optional)
-            </label>
-            <input
-              type="text"
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Custom Icon (Optional)</label>
+            <Input
+              placeholder="Path to PNG icon file (auto-extracts if empty)"
               value={customIcon}
               onChange={(e) => setCustomIcon(e.target.value)}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              placeholder="Path to PNG icon file (leave empty to auto-extract from executable)"
             />
             
             {/* Icon extraction status */}
             {isExtractingIcon && (
-              <div className="mt-2 text-sm text-blue-400 flex items-center">
-                <div className="animate-spin inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full mr-2"></div>
+              <div className="flex items-center text-sm text-blue-500">
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
                 Extracting icon from executable...
               </div>
             )}
             
             {extractedIcon && !customIcon && (
-              <div className="mt-2 text-sm text-green-400 flex items-center">
-                <div className="w-4 h-4 mr-2">✓</div>
-                Icon extracted successfully
+              <div className="text-sm text-green-500">
+                ✓ Icon extracted successfully
               </div>
             )}
             
             {executablePath && executablePath.toLowerCase().endsWith('.exe') && !extractedIcon && !isExtractingIcon && !customIcon && (
-              <div className="mt-2 text-sm text-yellow-400">
+              <div className="text-sm text-yellow-500">
                 Failed to extract icon from executable
               </div>
             )}
           </div>
 
           {/* Arguments */}
-          <div>
-            <label className="block text-sm font-medium text-gray-300 mb-1">
-              Command-line Arguments (Optional)
-            </label>
-            <input
-              type="text"
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Command-line Arguments (Optional)</label>
+            <Input
+              placeholder="e.g., -windowed"
               value={args}
               onChange={(e) => setArgs(e.target.value)}
-              className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              placeholder="e.g., -windowed"
             />
           </div>
 
           {/* Buttons */}
           <div className="flex space-x-3 pt-4">
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={onCancel}
-              className="flex-1 bg-gray-600 hover:bg-gray-700 text-white py-2 px-4 rounded transition-colors"
+              className="flex-1"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="flex-1 bg-green-600 hover:bg-green-700 text-white py-2 px-4 rounded transition-colors"
+              className="flex-1"
             >
               Add Installation
-            </button>
+            </Button>
           </div>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };
 

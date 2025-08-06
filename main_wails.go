@@ -16,6 +16,16 @@ import (
 var assets embed.FS
 
 func main() {
+	// Create our application instance first to load settings
+	appInstance := NewApp()
+
+	// Initialize app configuration early to get settings
+	appInstance.Initialize()
+
+	// Set context for runtime operations early
+	ctx := context.Background()
+	appInstance.SetContext(ctx)
+
 	// Create app with assets
 	app := application.New(application.Options{
 		Name: "MapleStory Launcher",
@@ -23,12 +33,6 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 	})
-
-	// Create our application instance first to load settings
-	appInstance := NewApp()
-
-	// Initialize app configuration early to get settings
-	appInstance.Initialize()
 
 	// Create window with proper Wails v3 API
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -63,11 +67,12 @@ func main() {
 		}
 	})
 
-	// Set context for runtime operations
-	appInstance.SetContext(context.Background())
-
-	// Register our app instance as a service
-	app.RegisterService(application.NewService(appInstance))
+	// Register the service AFTER window is created
+	fmt.Printf("Registering service...\n")
+	service := application.NewService(appInstance)
+	fmt.Printf("Service created: %v\n", service)
+	app.RegisterService(service)
+	fmt.Printf("Service registered successfully\n")
 
 	// Start the app first, then initialize system tray after the main loop starts
 	go func() {
