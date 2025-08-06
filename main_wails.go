@@ -6,8 +6,8 @@ import (
 	"context"
 	"embed"
 	"fmt"
+	"time"
 
-	"atlas-tray/internal/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -69,75 +69,84 @@ func main() {
 	// Register our app instance as a service
 	app.RegisterService(application.NewService(appInstance))
 
-	// Initialize system tray with proper error handling and recovery
-	defer func() {
-		if r := recover(); r != nil {
-			// If system tray fails, continue without it
-			// This prevents the entire application from crashing
-		}
-	}()
-	
-	// Try to create system tray safely
-	systemTray, err := func() (tray *application.SystemTray, err error) {
+	// Start the app first, then initialize system tray after the main loop starts
+	go func() {
+		// Delay system tray creation until after app is fully initialized
+		// This prevents early initialization panics
+		<-time.After(100 * time.Millisecond)
+		
+		// Initialize system tray with proper error handling and recovery
 		defer func() {
 			if r := recover(); r != nil {
-				// Convert panic to error
-				tray = nil
-				err = fmt.Errorf("system tray creation failed: %v", r)
+				// If system tray fails, continue without it
+				// This prevents the entire application from crashing
+				fmt.Printf("System tray initialization failed, continuing without tray: %v\n", r)
 			}
 		}()
 		
-		tray = app.SystemTray.New()
-		if tray == nil {
-			return nil, fmt.Errorf("failed to create system tray")
-		}
-		return tray, nil
-	}()
-	
-	if err == nil && systemTray != nil {
-		// Create system tray menu
-		menu := app.NewMenu()
-		menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
-			window.Show()
-			window.Focus()
-		})
-		menu.AddSeparator()
-		menu.Add("Exit").OnClick(func(ctx *application.Context) {
-			app.Quit()
-		})
+		// Try to create system tray safely
+		systemTray, err := func() (tray *application.SystemTray, err error) {
+			defer func() {
+				if r := recover(); r != nil {
+					// Convert panic to error
+					tray = nil
+					err = fmt.Errorf("system tray creation failed: %v", r)
+				}
+			}()
+			
+			tray = app.SystemTray.New()
+			if tray == nil {
+				return nil, fmt.Errorf("failed to create system tray")
+			}
+			return tray, nil
+		}()
 		
-		// Set menu and tooltip with error recovery
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					// Ignore menu/tooltip setting errors
-				}
-			}()
-			systemTray.SetMenu(menu)
-			systemTray.SetTooltip("MapleStory Launcher")
-		}()
-
-		// Set icon - with proper error handling
-		trayManager := tray.New(app, window)
-		trayManager.SetIcon(systemTray)
-
-		// Handle system tray click to toggle window with error recovery
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					// Ignore click handler errors
-				}
-			}()
-			systemTray.OnClick(func() {
-				if window.IsVisible() {
-					window.Hide()
-				} else {
-					window.Show()
-					window.Focus()
-				}
+		if err == nil && systemTray != nil {
+			// Create system tray menu
+			menu := app.NewMenu()
+			menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
+				window.Show()
+				window.Focus()
 			})
-		}()
-	}
+			menu.AddSeparator()
+			menu.Add("Exit").OnClick(func(ctx *application.Context) {
+				app.Quit()
+			})
+			
+			// Set menu and tooltip with error recovery
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						// Ignore menu/tooltip setting errors
+					}
+				}()
+				systemTray.SetMenu(menu)
+				systemTray.SetTooltip("MapleStory Launcher")
+			}()
+
+			// Skip setting icon to avoid nil pointer panic
+			// The system tray will work without a custom icon
+			// trayManager := tray.New(app, window)
+			// trayManager.SetIcon(systemTray)
+
+			// Handle system tray click to toggle window with error recovery
+			func() {
+				defer func() {
+					if r := recover(); r != nil {
+						// Ignore click handler errors
+					}
+				}()
+				systemTray.OnClick(func() {
+					if window.IsVisible() {
+						window.Hide()
+					} else {
+						window.Show()
+						window.Focus()
+					}
+				})
+			}()
+		}
+	}()
 
 	app.Run()
 }
