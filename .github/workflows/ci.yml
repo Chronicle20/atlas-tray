@@ -58,12 +58,13 @@ jobs:
     
     - name: Check Go formatting
       run: |
-        if [ "$(gofmt -s -l . | wc -l)" -gt 0 ]; then
-          echo "Go code is not properly formatted:"
-          gofmt -s -l .
+        $unformatted = gofmt -s -l .
+        if ($unformatted) {
+          Write-Host "Go code is not properly formatted:"
+          Write-Host $unformatted
           exit 1
-        fi
-      shell: bash
+        }
+      shell: pwsh
     
     - name: Run Go vet
       run: go vet ./...
