@@ -68,35 +68,35 @@ func main() {
 	// Register our app instance as a service
 	app.RegisterService(application.NewService(appInstance))
 
-	// Initialize system tray following official example pattern
-	systemTray := app.SystemTray.New()
-	
-	// Create system tray menu
-	menu := app.NewMenu()
-	menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
-		window.Show()
-		window.Focus()
-	})
-	menu.AddSeparator()
-	menu.Add("Exit").OnClick(func(ctx *application.Context) {
-		app.Quit()
-	})
-	systemTray.SetMenu(menu)
-	systemTray.SetTooltip("MapleStory Launcher")
-
-	// Set icon - simplified approach
-	trayManager := tray.New(app, window)
-	trayManager.SetIcon(systemTray)
-
-	// Handle system tray click to toggle window
-	systemTray.OnClick(func() {
-		if window.IsVisible() {
-			window.Hide()
-		} else {
+	// Initialize system tray with proper error handling
+	if systemTray := app.SystemTray.New(); systemTray != nil {
+		// Create system tray menu
+		menu := app.NewMenu()
+		menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
 			window.Show()
 			window.Focus()
-		}
-	})
+		})
+		menu.AddSeparator()
+		menu.Add("Exit").OnClick(func(ctx *application.Context) {
+			app.Quit()
+		})
+		systemTray.SetMenu(menu)
+		systemTray.SetTooltip("MapleStory Launcher")
+
+		// Set icon - with proper error handling
+		trayManager := tray.New(app, window)
+		trayManager.SetIcon(systemTray)
+
+		// Handle system tray click to toggle window
+		systemTray.OnClick(func() {
+			if window.IsVisible() {
+				window.Hide()
+			} else {
+				window.Show()
+				window.Focus()
+			}
+		})
+	}
 
 	app.Run()
 }
