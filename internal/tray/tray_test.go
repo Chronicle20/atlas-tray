@@ -2,8 +2,6 @@ package tray
 
 import (
 	"testing"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // Test the TrayManager creation
