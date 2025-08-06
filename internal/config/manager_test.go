@@ -151,3 +151,43 @@ func TestManager_RenameRegion(t *testing.T) {
 		t.Fatalf("Expected 1 entry in renamed region, got %d", len((*manager.config)["NewName"]))
 	}
 }
+
+func TestManager_UpdateWindowState(t *testing.T) {
+	// Create temp directory for test
+	tempDir := t.TempDir()
+	
+	// Create manager and initialize settings
+	manager := NewManager()
+	manager.settingsPath = filepath.Join(tempDir, "settings.json")
+	manager.settings = &Settings{
+		ConfigPath:           filepath.Join(tempDir, "config.json"),
+		MinimizeToTrayOnClose: true,
+		Window: WindowState{X: 100, Y: 100, Width: 800, Height: 600},
+	}
+	
+	// Test updating window state
+	newX, newY, newWidth, newHeight := 200, 300, 1024, 768
+	err := manager.UpdateWindowState(newX, newY, newWidth, newHeight)
+	if err != nil {
+		t.Fatalf("Failed to update window state: %v", err)
+	}
+	
+	// Verify state was updated
+	expected := WindowState{
+		X:      newX,
+		Y:      newY,
+		Width:  newWidth,
+		Height: newHeight,
+	}
+	
+	if manager.settings.Window != expected {
+		t.Fatalf("Expected window state %+v, got %+v", expected, manager.settings.Window)
+	}
+	
+	// Test with invalid manager (no settings loaded)
+	invalidManager := NewManager()
+	err = invalidManager.UpdateWindowState(100, 100, 800, 600)
+	if err == nil {
+		t.Fatal("Expected error when updating window state with no settings loaded")
+	}
+}
