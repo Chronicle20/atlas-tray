@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 
 	"atlas-tray/internal/config"
@@ -9,7 +8,6 @@ import (
 
 // App struct
 type App struct {
-	ctx           context.Context
 	configManager *config.Manager
 }
 
@@ -20,11 +18,8 @@ func NewApp() *App {
 	}
 }
 
-// startup is called when the app starts. The context is saved
-// so we can call the runtime methods
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-	
+// Initialize initializes the configuration
+func (a *App) Initialize() {
 	// Initialize configuration
 	if err := a.configManager.LoadSettings(); err != nil {
 		fmt.Printf("Failed to load settings: %v\n", err)
@@ -84,3 +79,4 @@ func (a *App) RenameRegion(oldName, newName string) error {
 func (a *App) GetRegions() []string {
 	return a.configManager.GetRegions()
 }
+

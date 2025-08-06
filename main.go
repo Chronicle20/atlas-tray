@@ -1,36 +1,54 @@
 package main
 
 import (
+	"context"
 	"embed"
 
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"atlas-tray/internal/tray"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 //go:embed all:frontend/dist
 var assets embed.FS
 
 func main() {
-	// Create an instance of the app structure
-	app := NewApp()
-
-	// Create application with options
-	err := wails.Run(&options.App{
-		Title:  "atlas-tray",
-		Width:  1024,
-		Height: 768,
-		AssetServer: &assetserver.Options{
-			Assets: assets,
-		},
-		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
-		OnStartup:        app.startup,
-		Bind: []interface{}{
-			app,
-		},
+	// Create app
+	app := application.New(application.Options{
+		Name: "MapleStory Launcher",
 	})
 
-	if err != nil {
-		println("Error:", err.Error())
+	// Create window
+	window := app.NewWebviewWindow()
+	window.SetTitle("MapleStory Launcher")
+	window.SetSize(1024, 768)
+	window.SetURL("/")
+	window.SetAssets(assets)
+
+	// Create our application instance
+	appInstance := NewApp()
+
+	// Set up window event handlers
+	window.On(application.WindowEventBeforeClose, func(ctx context.Context) {
+		settings := appInstance.GetSettings()
+		if settings.MinimizeToTrayOnClose {
+			window.Hide()
+		} else {
+			app.Quit()
+		}
+	})
+
+	// Bind our app instance to the window
+	window.RegisterService("app", appInstance)
+
+	// Initialize system tray
+	trayManager := tray.New(app, window)
+	if err := trayManager.Initialize(); err != nil {
+		println("Failed to initialize system tray:", err.Error())
 	}
+
+	// Initialize app configuration after window is created
+	appInstance.Initialize()
+
+	// Run the app
+	app.Run()
 }
