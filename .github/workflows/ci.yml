@@ -46,13 +46,15 @@ jobs:
       run: |
         cd frontend
         # Check if test script exists, otherwise just verify build
-        if npm run | grep -q "test"; then
+        $hasTest = npm run 2>$null | Select-String "test"
+        if ($hasTest) {
           npm test -- --run --reporter=verbose
-        else
-          echo "No test script found, running build verification instead"
+        } else {
+          Write-Host "No test script found, running build verification instead"
           npm run build
-        fi
+        }
         cd ..
+      shell: pwsh
     
     - name: Check Go formatting
       run: |
