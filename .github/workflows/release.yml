@@ -32,7 +32,7 @@ jobs:
         cache-dependency-path: frontend/package-lock.json
     
     - name: Install Wails
-      run: go install github.com/wailsapp/wails/v3/cmd/wails@v3.0.0-alpha.20
+      run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
     
     - name: Install Go dependencies
       run: go mod tidy
@@ -57,7 +57,7 @@ jobs:
         cd ..
     
     - name: Build release binary
-      run: wails build -clean -trimpath
+      run: wails3 build -clean -trimpath
     
     - name: Get tag name
       id: tag_name
