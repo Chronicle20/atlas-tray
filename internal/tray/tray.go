@@ -4,6 +4,8 @@ package tray
 
 import (
 	"embed"
+	"runtime"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -25,7 +27,42 @@ func New(app *application.App, window *application.WebviewWindow) *TrayManager {
 }
 
 func (tm *TrayManager) Initialize() error {
-	// TODO: System tray implementation - Wails v3 API needs to be updated
-	// Temporarily disabled to allow build to complete
+	// Create system tray - correct Wails v3 API
+	tm.systemTray = tm.app.SystemTray.New()
+
+	// Set icon
+	iconData, err := trayIcon.ReadFile("icon.ico")
+	if err == nil {
+		if runtime.GOOS == "darwin" {
+			tm.systemTray.SetTemplateIcon(iconData)
+		} else {
+			tm.systemTray.SetIcon(iconData)
+		}
+	}
+
+	// Set label/tooltip
+	tm.systemTray.SetLabel("MapleStory Launcher")
+
+	// Create menu
+	menu := tm.app.NewMenu()
+
+	menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
+		tm.window.Show()
+		tm.window.Focus()
+	})
+
+	menu.AddSeparator()
+
+	menu.Add("Exit").OnClick(func(ctx *application.Context) {
+		tm.app.Quit()
+	})
+
+	tm.systemTray.SetMenu(menu)
+
+	// Attach window to system tray for click behavior
+	tm.systemTray.AttachWindow(tm.window)
+	tm.systemTray.WindowOffset(5)
+	tm.systemTray.WindowDebounce(200 * time.Millisecond)
+
 	return nil
 }

@@ -153,19 +153,12 @@ func (a *App) OpenFileDialog() (string, error) {
 		return "", fmt.Errorf("context not set")
 	}
 
-	result, err := application.OpenFileDialog(a.ctx, application.OpenDialogOptions{
-		Title: "Select Executable",
-		Filters: []application.FileFilter{
-			{
-				DisplayName: "Executable Files",
-				Pattern:     "*.exe",
-			},
-			{
-				DisplayName: "All Files",
-				Pattern:     "*.*",
-			},
-		},
-	})
+	dialog := application.OpenFileDialog().
+		SetTitle("Select Executable").
+		AddFilter("Executable Files", "*.exe").
+		AddFilter("All Files", "*.*")
+	
+	result, err := dialog.PromptForSingleSelection()
 
 	if err != nil {
 		return "", err

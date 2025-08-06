@@ -8,15 +8,19 @@ import (
 
 	"atlas-tray/internal/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 //go:embed frontend/dist/*
 var assets embed.FS
 
 func main() {
-	// Create app
+	// Create app with assets
 	app := application.New(application.Options{
 		Name: "MapleStory Launcher",
+		Assets: application.AssetOptions{
+			Handler: application.AssetFileServerFS(assets),
+		},
 	})
 
 	// Create our application instance first to load settings
@@ -25,11 +29,12 @@ func main() {
 	// Initialize app configuration early to get settings
 	appInstance.Initialize()
 
-	// Create window
-	window := app.NewWebviewWindow()
-	window.SetTitle("MapleStory Launcher")
-	window.SetURL("/")
-	window.SetAssets(assets)
+	// Create window with proper Wails v3 API
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:  "MapleStory Launcher",
+		Width:  1024,
+		Height: 768,
+	})
 
 	// Restore window position and size from settings
 	settings := appInstance.GetSettings()
@@ -41,39 +46,27 @@ func main() {
 		window.SetSize(1024, 768)
 	}
 
-	// Set up window event handlers
-	window.On(application.WindowEventBeforeClose, func(ctx context.Context) {
+	// Set up window event handlers with correct Wails v3 API
+	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 		// Save current window state before closing/hiding
-		pos := window.GetPosition()
-		size := window.GetSize()
-		appInstance.UpdateWindowState(pos.X, pos.Y, size.Width, size.Height)
+		x, y := window.Position()
+		width, height := window.Size()
+		appInstance.UpdateWindowState(x, y, width, height)
 
 		settings := appInstance.GetSettings()
 		if settings != nil && settings.MinimizeToTrayOnClose {
 			window.Hide()
+			e.Cancel() // Prevent actual closing
 		} else {
 			app.Quit()
 		}
 	})
 
-	// Handle window resize and move events to save state
-	window.On(application.WindowEventResized, func(ctx context.Context) {
-		pos := window.GetPosition()
-		size := window.GetSize()
-		appInstance.UpdateWindowState(pos.X, pos.Y, size.Width, size.Height)
-	})
-
-	window.On(application.WindowEventMoved, func(ctx context.Context) {
-		pos := window.GetPosition()
-		size := window.GetSize()
-		appInstance.UpdateWindowState(pos.X, pos.Y, size.Width, size.Height)
-	})
-
 	// Set context for runtime operations
 	appInstance.SetContext(context.Background())
 
-	// Bind our app instance to the window
-	window.RegisterService("app", appInstance)
+	// Register our app instance as a service
+	app.RegisterService(application.NewService(appInstance))
 
 	// Initialize system tray
 	trayManager := tray.New(app, window)

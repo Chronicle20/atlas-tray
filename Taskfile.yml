@@ -34,7 +34,7 @@ tasks:
     desc: Build the application binary
     cmds:
       - mkdir -p {{.BUILD_DIR}}
-      - go build -ldflags="-X main.version={{.VERSION}} -s -w" -o {{.BUILD_DIR}}/{{.APP_NAME}}{{exeExt}} .
+      - go build -tags wails -ldflags="-X main.version={{.VERSION}} -s -w" -o {{.BUILD_DIR}}/{{.APP_NAME}}{{exeExt}} .
 
   dev:
     desc: Run in development mode
