@@ -7,7 +7,7 @@ interface RegionSectionProps {
   entries: InstallationEntry[];
   onLaunchEntry: (entry: InstallationEntry) => void;
   onEditEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
-  onDeleteEntry: (regionName: string, entryIndex: number) => void;
+  onDeleteEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
   onReorderEntries: (regionName: string, entries: InstallationEntry[]) => void;
 }
 

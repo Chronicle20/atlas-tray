@@ -4,11 +4,15 @@ import './App.css';
 import * as WailsApp from "../wailsjs/go/main/App";
 import RegionSection from './components/regions/RegionSection';
 import AddEntryDialog from './components/dialogs/AddEntryDialog';
+import EditEntryDialog from './components/dialogs/EditEntryDialog';
+import DeleteConfirmationDialog from './components/dialogs/DeleteConfirmationDialog';
 import { Config, InstallationEntry } from './types/config';
 
 function App() {
     const [config, setConfig] = useState<Config>({});
     const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+    const [editDialogData, setEditDialogData] = useState<{ regionName: string; entryIndex: number; entry: InstallationEntry } | null>(null);
+    const [deleteDialogData, setDeleteDialogData] = useState<{ regionName: string; entryIndex: number; entry: InstallationEntry } | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -49,19 +53,29 @@ function App() {
         }
     };
 
-    const handleEditEntry = async (regionName: string, entryIndex: number, entry: InstallationEntry) => {
+    const handleEditEntry = (regionName: string, entryIndex: number, entry: InstallationEntry) => {
+        setEditDialogData({ regionName, entryIndex, entry });
+    };
+
+    const handleEditEntrySubmit = async (regionName: string, entryIndex: number, entry: InstallationEntry) => {
         try {
             await WailsApp.UpdateEntry(regionName, entryIndex, entry);
             await loadConfiguration();
+            setEditDialogData(null);
         } catch (err) {
             setError(`Failed to edit entry: ${err}`);
         }
     };
 
-    const handleDeleteEntry = async (regionName: string, entryIndex: number) => {
+    const handleDeleteEntry = (regionName: string, entryIndex: number, entry: InstallationEntry) => {
+        setDeleteDialogData({ regionName, entryIndex, entry });
+    };
+
+    const handleDeleteEntryConfirm = async (regionName: string, entryIndex: number) => {
         try {
             await WailsApp.DeleteEntry(regionName, entryIndex);
             await loadConfiguration();
+            setDeleteDialogData(null);
         } catch (err) {
             setError(`Failed to delete entry: ${err}`);
         }
@@ -190,6 +204,29 @@ function App() {
                     existingRegions={sortedRegions}
                     onSave={handleAddEntry}
                     onCancel={() => setIsAddDialogOpen(false)}
+                />
+            )}
+
+            {/* Edit Entry Dialog */}
+            {editDialogData && (
+                <EditEntryDialog
+                    existingRegions={sortedRegions}
+                    currentRegion={editDialogData.regionName}
+                    entry={editDialogData.entry}
+                    entryIndex={editDialogData.entryIndex}
+                    onSave={handleEditEntrySubmit}
+                    onCancel={() => setEditDialogData(null)}
+                />
+            )}
+
+            {/* Delete Confirmation Dialog */}
+            {deleteDialogData && (
+                <DeleteConfirmationDialog
+                    entry={deleteDialogData.entry}
+                    regionName={deleteDialogData.regionName}
+                    entryIndex={deleteDialogData.entryIndex}
+                    onConfirm={handleDeleteEntryConfirm}
+                    onCancel={() => setDeleteDialogData(null)}
                 />
             )}
         </div>

@@ -9,7 +9,7 @@ interface EntryItemProps {
   entryIndex: number;
   onLaunchEntry: (entry: InstallationEntry) => void;
   onEditEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
-  onDeleteEntry: (regionName: string, entryIndex: number) => void;
+  onDeleteEntry: (regionName: string, entryIndex: number, entry: InstallationEntry) => void;
 }
 
 const EntryItem: React.FC<EntryItemProps> = ({
@@ -55,10 +55,7 @@ const EntryItem: React.FC<EntryItemProps> = ({
 
   const handleDelete = (e: React.MouseEvent) => {
     e.stopPropagation();
-    const confirmed = window.confirm(`Are you sure you want to delete ${entry.name} from ${regionName}?`);
-    if (confirmed) {
-      onDeleteEntry(regionName, entryIndex);
-    }
+    onDeleteEntry(regionName, entryIndex, entry);
   };
 
   return (
