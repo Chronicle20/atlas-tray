@@ -26,24 +26,38 @@ func New(app *application.App, window *application.WebviewWindow) *TrayManager {
 }
 
 func (tm *TrayManager) SetIcon(systemTray *application.SystemTray) {
-	// Set icon with error recovery
+	// Double-check system tray is valid
+	if systemTray == nil {
+		return
+	}
+	
+	// Set icon with comprehensive error recovery
+	defer func() {
+		if r := recover(); r != nil {
+			// Silently recover from any icon setting panics
+			return
+		}
+	}()
+	
 	iconData, err := trayIcon.ReadFile("icon.ico")
 	if err != nil || len(iconData) == 0 {
 		// Silently continue if icon can't be loaded
 		return
 	}
 	
-	// Defer icon setting to avoid potential initialization race
-	defer func() {
-		if r := recover(); r != nil {
-			// Silently recover from icon setting panics
-			return
+	// Try setting icon with platform-specific logic
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				// Ignore icon setting errors
+				return
+			}
+		}()
+		
+		if runtime.GOOS == "darwin" {
+			systemTray.SetTemplateIcon(iconData)
+		} else {
+			systemTray.SetIcon(iconData)
 		}
 	}()
-	
-	if runtime.GOOS == "darwin" {
-		systemTray.SetTemplateIcon(iconData)
-	} else {
-		systemTray.SetIcon(iconData)
-	}
 }

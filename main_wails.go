@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"embed"
+	"fmt"
 
 	"atlas-tray/internal/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -68,8 +69,31 @@ func main() {
 	// Register our app instance as a service
 	app.RegisterService(application.NewService(appInstance))
 
-	// Initialize system tray with proper error handling
-	if systemTray := app.SystemTray.New(); systemTray != nil {
+	// Initialize system tray with proper error handling and recovery
+	defer func() {
+		if r := recover(); r != nil {
+			// If system tray fails, continue without it
+			// This prevents the entire application from crashing
+		}
+	}()
+	
+	// Try to create system tray safely
+	systemTray, err := func() (*application.SystemTray, error) {
+		defer func() {
+			if r := recover(); r != nil {
+				// Convert panic to error
+				err = fmt.Errorf("system tray creation failed: %v", r)
+			}
+		}()
+		
+		tray := app.SystemTray.New()
+		if tray == nil {
+			return nil, fmt.Errorf("failed to create system tray")
+		}
+		return tray, nil
+	}()
+	
+	if err == nil && systemTray != nil {
 		// Create system tray menu
 		menu := app.NewMenu()
 		menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
@@ -80,22 +104,38 @@ func main() {
 		menu.Add("Exit").OnClick(func(ctx *application.Context) {
 			app.Quit()
 		})
-		systemTray.SetMenu(menu)
-		systemTray.SetTooltip("MapleStory Launcher")
+		
+		// Set menu and tooltip with error recovery
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					// Ignore menu/tooltip setting errors
+				}
+			}()
+			systemTray.SetMenu(menu)
+			systemTray.SetTooltip("MapleStory Launcher")
+		}()
 
 		// Set icon - with proper error handling
 		trayManager := tray.New(app, window)
 		trayManager.SetIcon(systemTray)
 
-		// Handle system tray click to toggle window
-		systemTray.OnClick(func() {
-			if window.IsVisible() {
-				window.Hide()
-			} else {
-				window.Show()
-				window.Focus()
-			}
-		})
+		// Handle system tray click to toggle window with error recovery
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					// Ignore click handler errors
+				}
+			}()
+			systemTray.OnClick(func() {
+				if window.IsVisible() {
+					window.Hide()
+				} else {
+					window.Show()
+					window.Focus()
+				}
+			})
+		}()
 	}
 
 	app.Run()
