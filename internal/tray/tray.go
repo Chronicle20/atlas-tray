@@ -5,7 +5,6 @@ package tray
 import (
 	"embed"
 	"runtime"
-	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -27,12 +26,26 @@ func New(app *application.App, window *application.WebviewWindow) *TrayManager {
 }
 
 func (tm *TrayManager) Initialize() error {
+	defer func() {
+		if r := recover(); r != nil {
+			println("System tray initialization panic recovered:", r)
+		}
+	}()
+
+	// Only enable system tray on supported platforms
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		return nil
+	}
+
 	// Create system tray - correct Wails v3 API
 	tm.systemTray = tm.app.SystemTray.New()
+	if tm.systemTray == nil {
+		return nil // Skip if system tray creation fails
+	}
 
 	// Set icon
 	iconData, err := trayIcon.ReadFile("icon.ico")
-	if err == nil {
+	if err == nil && len(iconData) > 0 {
 		if runtime.GOOS == "darwin" {
 			tm.systemTray.SetTemplateIcon(iconData)
 		} else {
@@ -45,24 +58,22 @@ func (tm *TrayManager) Initialize() error {
 
 	// Create menu
 	menu := tm.app.NewMenu()
+	if menu != nil {
+		menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
+			if tm.window != nil {
+				tm.window.Show()
+				tm.window.Focus()
+			}
+		})
 
-	menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
-		tm.window.Show()
-		tm.window.Focus()
-	})
+		menu.AddSeparator()
 
-	menu.AddSeparator()
+		menu.Add("Exit").OnClick(func(ctx *application.Context) {
+			tm.app.Quit()
+		})
 
-	menu.Add("Exit").OnClick(func(ctx *application.Context) {
-		tm.app.Quit()
-	})
-
-	tm.systemTray.SetMenu(menu)
-
-	// Attach window to system tray for click behavior
-	tm.systemTray.AttachWindow(tm.window)
-	tm.systemTray.WindowOffset(5)
-	tm.systemTray.WindowDebounce(200 * time.Millisecond)
+		tm.systemTray.SetMenu(menu)
+	}
 
 	return nil
 }

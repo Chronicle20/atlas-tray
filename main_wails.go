@@ -68,12 +68,17 @@ func main() {
 	// Register our app instance as a service
 	app.RegisterService(application.NewService(appInstance))
 
-	// Initialize system tray
+	// Initialize system tray after creating window
 	trayManager := tray.New(app, window)
-	if err := trayManager.Initialize(); err != nil {
-		println("Failed to initialize system tray:", err.Error())
-	}
+	
+	// Initialize in goroutine to prevent blocking
+	go func() {
+		if err := trayManager.Initialize(); err != nil {
+			println("System tray not available, running without tray functionality:", err.Error())
+		} else {
+			println("System tray initialized successfully")
+		}
+	}()
 
-	// Run the app
 	app.Run()
 }
