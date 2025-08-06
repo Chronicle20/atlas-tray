@@ -22,7 +22,7 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v4
       with:
-        go-version: '1.21'
+        go-version: '1.24'
     
     - name: Set up Node.js
       uses: actions/setup-node@v4
@@ -32,7 +32,7 @@ jobs:
         cache-dependency-path: frontend/package-lock.json
     
     - name: Install Wails
-      run: go install github.com/wailsapp/wails/v3/cmd/wails@latest
+      run: go install github.com/wailsapp/wails/v3/cmd/wails@v3.0.0-alpha.20
     
     - name: Install Go dependencies
       run: go mod tidy
