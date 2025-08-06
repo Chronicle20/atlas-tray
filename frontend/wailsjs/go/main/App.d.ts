@@ -23,6 +23,8 @@ export function LaunchEntry(arg1: string, arg2: number): Promise<string>;
 
 export function MoveEntry(arg1: string, arg2: number, arg3: number): Promise<void>;
 
+export function OpenFileDialog(): Promise<string>;
+
 export function RenameRegion(arg1: string, arg2: string): Promise<void>;
 
 export function UpdateEntry(arg1: string, arg2: number, arg3: config.InstallationEntry): Promise<void>;

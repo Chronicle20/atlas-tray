@@ -50,6 +50,10 @@ export function UpdateEntry(arg1, arg2, arg3) {
     return window['go']['main']['App']['UpdateEntry'](arg1, arg2, arg3);
 }
 
+export function OpenFileDialog() {
+    return window['go']['main']['App']['OpenFileDialog']();
+}
+
 export function UpdateWindowState(arg1, arg2, arg3, arg4) {
     return window['go']['main']['App']['UpdateWindowState'](arg1, arg2, arg3, arg4);
 }
