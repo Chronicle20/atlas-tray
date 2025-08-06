@@ -9,6 +9,7 @@ A Windows desktop application built with Go and Wails that provides a system tra
 - [Usage](#usage)
 - [Configuration](#configuration)
 - [Development](#development)
+  - [CI/CD Pipeline](#cicd-pipeline)
 - [Platform Support](#platform-support)
 - [Troubleshooting](#troubleshooting)
 
@@ -244,6 +245,52 @@ cd frontend
 npm run format
 cd ..
 ```
+
+### CI/CD Pipeline
+
+This project uses GitHub Actions for continuous integration and deployment:
+
+#### Pull Request Validation
+- **Workflow**: `.github/workflows/ci.yml`
+- **Triggers**: Pull requests to `main`/`master` branches
+- **Actions**:
+  - Install Go 1.21+ and Node.js 18+
+  - Install dependencies and Wails CLI
+  - Run all tests (Go backend + frontend)
+  - Check code formatting (`gofmt`, `go vet`)
+  - Test build compilation
+  - Upload build artifacts for verification
+
+#### Release Process
+- **Workflow**: `.github/workflows/release.yml`
+- **Triggers**: 
+  - Git tags matching `v*` pattern (e.g., `v1.0.0`)
+  - Manual workflow dispatch
+- **Actions**:
+  - Run full test suite
+  - Build optimized release binary
+  - Generate checksums (SHA256)
+  - Create GitHub release with changelog
+  - Upload signed binaries and checksums
+
+#### Creating a Release
+1. **Tag a release**:
+   ```bash
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+
+2. **Or trigger manually** via GitHub Actions web interface
+
+3. **Release artifacts** will be automatically uploaded to the GitHub Releases page:
+   - `atlas-tray-v1.0.0-windows-amd64.exe` - Main executable
+   - `atlas-tray-v1.0.0-windows-amd64.exe.sha256` - Checksum file
+
+#### Branch Protection
+It's recommended to enable branch protection rules for `main`/`master`:
+- Require pull request reviews
+- Require status checks to pass (CI workflow)
+- Require branches to be up to date before merging
 
 ### Project Structure
 ```

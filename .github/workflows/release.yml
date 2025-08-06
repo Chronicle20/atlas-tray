@@ -1,0 +1,157 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g., v1.0.0)'
+        required: true
+        type: string
+
+jobs:
+  build:
+    name: Build Release Binaries
+    runs-on: windows-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Go
+      uses: actions/setup-go@v4
+      with:
+        go-version: '1.21'
+    
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '18'
+        cache: 'npm'
+        cache-dependency-path: frontend/package-lock.json
+    
+    - name: Install Wails
+      run: go install github.com/wailsapp/wails/v3/cmd/wails@latest
+    
+    - name: Install Go dependencies
+      run: go mod tidy
+    
+    - name: Install frontend dependencies
+      run: |
+        cd frontend
+        npm ci
+        cd ..
+    
+    - name: Run tests before building
+      run: |
+        go test ./...
+        cd frontend
+        # Check if test script exists, otherwise just verify build
+        if npm run | grep -q "test"; then
+          npm test -- --run --reporter=verbose
+        else
+          echo "No test script found, running build verification instead"
+          npm run build
+        fi
+        cd ..
+    
+    - name: Build release binary
+      run: wails build -clean -trimpath
+    
+    - name: Get tag name
+      id: tag_name
+      run: |
+        if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          echo "TAG_NAME=${{ github.event.inputs.tag }}" >> $GITHUB_OUTPUT
+        else
+          echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+        fi
+      shell: bash
+    
+    - name: Rename binary
+      run: |
+        cd build/bin
+        mv atlas-tray.exe atlas-tray-${{ steps.tag_name.outputs.TAG_NAME }}-windows-amd64.exe
+      shell: bash
+    
+    - name: Create checksums
+      run: |
+        cd build/bin
+        certutil -hashfile atlas-tray-${{ steps.tag_name.outputs.TAG_NAME }}-windows-amd64.exe SHA256 > atlas-tray-${{ steps.tag_name.outputs.TAG_NAME }}-windows-amd64.exe.sha256
+      shell: cmd
+    
+    - name: Upload release assets
+      uses: actions/upload-artifact@v3
+      with:
+        name: release-binaries
+        path: |
+          build/bin/atlas-tray-${{ steps.tag_name.outputs.TAG_NAME }}-windows-amd64.exe
+          build/bin/atlas-tray-${{ steps.tag_name.outputs.TAG_NAME }}-windows-amd64.exe.sha256
+
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: build
+    
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    
+    - name: Download build artifacts
+      uses: actions/download-artifact@v3
+      with:
+        name: release-binaries
+        path: ./release-assets
+    
+    - name: Get tag name
+      id: tag_name
+      run: |
+        if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+          echo "TAG_NAME=${{ github.event.inputs.tag }}" >> $GITHUB_OUTPUT
+        else
+          echo "TAG_NAME=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
+        fi
+    
+    - name: Generate changelog
+      id: changelog
+      run: |
+        # Get previous tag
+        PREV_TAG=$(git describe --tags --abbrev=0 ${{ steps.tag_name.outputs.TAG_NAME }}^ 2>/dev/null || echo "")
+        
+        if [ -n "$PREV_TAG" ]; then
+          echo "## Changes since $PREV_TAG" >> changelog.md
+          echo "" >> changelog.md
+          git log --pretty=format:"- %s (%h)" $PREV_TAG..${{ steps.tag_name.outputs.TAG_NAME }} >> changelog.md
+        else
+          echo "## Initial Release" >> changelog.md
+          echo "" >> changelog.md
+          echo "First release of Atlas Tray - MapleStory Launcher" >> changelog.md
+        fi
+        
+        echo "" >> changelog.md
+        echo "## Installation" >> changelog.md
+        echo "" >> changelog.md
+        echo "1. Download \`atlas-tray-${{ steps.tag_name.outputs.TAG_NAME }}-windows-amd64.exe\`" >> changelog.md
+        echo "2. Verify the checksum using the provided \`.sha256\` file" >> changelog.md
+        echo "3. Rename to \`atlas-tray.exe\` and run" >> changelog.md
+        echo "" >> changelog.md
+        echo "## System Requirements" >> changelog.md
+        echo "" >> changelog.md
+        echo "- Windows 10 or later (64-bit)" >> changelog.md
+        echo "- Administrative privileges may be required for first run" >> changelog.md
+    
+    - name: Create Release
+      uses: softprops/action-gh-release@v1
+      with:
+        tag_name: ${{ steps.tag_name.outputs.TAG_NAME }}
+        name: Atlas Tray ${{ steps.tag_name.outputs.TAG_NAME }}
+        body_path: changelog.md
+        files: |
+          ./release-assets/atlas-tray-${{ steps.tag_name.outputs.TAG_NAME }}-windows-amd64.exe
+          ./release-assets/atlas-tray-${{ steps.tag_name.outputs.TAG_NAME }}-windows-amd64.exe.sha256
+        draft: false
+        prerelease: ${{ contains(steps.tag_name.outputs.TAG_NAME, '-') }}
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
