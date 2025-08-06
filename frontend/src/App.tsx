@@ -1,10 +1,7 @@
 import { useState, useEffect } from 'react';
 import logo from './assets/images/logo-universal.png';
 import './App.css';
-// Temporarily using mock API until Wails bindings are generated
-import { MockApi } from './services/mockApi';
-// TODO: Replace with real API when available:
-// import { GetConfig, AddEntry, UpdateEntry, DeleteEntry, MoveEntry, RenameRegion } from "../wailsjs/go/main/App";
+import * as WailsApp from "../wailsjs/go/main/App";
 import RegionSection from './components/regions/RegionSection';
 import AddEntryDialog from './components/dialogs/AddEntryDialog';
 import { Config, InstallationEntry } from './types/config';
@@ -23,7 +20,7 @@ function App() {
     const loadConfiguration = async () => {
         try {
             setIsLoading(true);
-            const configData = await MockApi.GetConfig();
+            const configData = await WailsApp.GetConfig();
             setConfig(configData || {});
             setError(null);
         } catch (err) {
@@ -44,7 +41,7 @@ function App() {
 
     const handleAddEntry = async (regionName: string, entry: InstallationEntry) => {
         try {
-            await MockApi.AddEntry(regionName, entry);
+            await WailsApp.AddEntry(regionName, entry);
             await loadConfiguration(); // Reload to get updated config
             setIsAddDialogOpen(false);
         } catch (err) {
@@ -54,7 +51,7 @@ function App() {
 
     const handleEditEntry = async (regionName: string, entryIndex: number, entry: InstallationEntry) => {
         try {
-            await MockApi.UpdateEntry(regionName, entryIndex, entry);
+            await WailsApp.UpdateEntry(regionName, entryIndex, entry);
             await loadConfiguration();
         } catch (err) {
             setError(`Failed to edit entry: ${err}`);
@@ -63,7 +60,7 @@ function App() {
 
     const handleDeleteEntry = async (regionName: string, entryIndex: number) => {
         try {
-            await MockApi.DeleteEntry(regionName, entryIndex);
+            await WailsApp.DeleteEntry(regionName, entryIndex);
             await loadConfiguration();
         } catch (err) {
             setError(`Failed to delete entry: ${err}`);
@@ -82,7 +79,7 @@ function App() {
                 );
                 
                 if (currentIndex !== -1 && currentIndex !== newIndex) {
-                    await MockApi.MoveEntry(regionName, currentIndex, newIndex);
+                    await WailsApp.MoveEntry(regionName, currentIndex, newIndex);
                     // Update our local state for subsequent moves
                     const updatedEntries = [...currentEntries];
                     const [movedEntry] = updatedEntries.splice(currentIndex, 1);

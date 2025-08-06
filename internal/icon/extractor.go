@@ -3,7 +3,9 @@ package icon
 import (
 	"fmt"
 	"os"
+	"runtime"
 )
+
 
 // Extractor handles extracting icons from executables
 type Extractor struct{}
@@ -16,15 +18,12 @@ func New() *Extractor {
 // ExtractFromExecutable extracts an icon from a Windows executable
 // Returns the path to the extracted icon file, or an error
 func (e *Extractor) ExtractFromExecutable(executablePath string) (string, error) {
-	// Verify the executable exists
-	if _, err := os.Stat(executablePath); os.IsNotExist(err) {
-		return "", fmt.Errorf("executable not found: %s", executablePath)
+	// Only support Windows
+	if runtime.GOOS != "windows" {
+		return "", fmt.Errorf("icon extraction only supported on Windows")
 	}
 
-	// TODO: Implement Windows-specific icon extraction
-	// This will require platform-specific code using Windows API
-	// For now, return an error indicating it's not implemented
-	return "", fmt.Errorf("icon extraction not yet implemented")
+	return e.extractFromExecutableWindows(executablePath)
 }
 
 // ValidateCustomIcon validates that a custom icon file exists and is accessible

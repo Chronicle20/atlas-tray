@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { InstallationEntry } from '../../types/config';
+import * as WailsApp from '../../../wailsjs/go/main/App';
 
 interface EntryItemProps {
   entry: InstallationEntry;
@@ -18,6 +19,30 @@ const EntryItem: React.FC<EntryItemProps> = ({
   onEditEntry,
   onDeleteEntry
 }) => {
+  const [displayIconPath, setDisplayIconPath] = useState<string>(entry.icon || '');
+  const [isLoadingIcon, setIsLoadingIcon] = useState(false);
+
+  // Auto-extract icon if not present and path ends with .exe
+  useEffect(() => {
+    const extractIcon = async () => {
+      if (!entry.icon && entry.path.toLowerCase().endsWith('.exe') && !isLoadingIcon) {
+        setIsLoadingIcon(true);
+        try {
+          const iconPath = await WailsApp.GetIconPathForEntry(entry.path, entry.icon || '');
+          if (iconPath) {
+            setDisplayIconPath(iconPath);
+          }
+        } catch (error) {
+          console.error('Failed to extract icon for entry:', error);
+        } finally {
+          setIsLoadingIcon(false);
+        }
+      }
+    };
+
+    extractIcon();
+  }, [entry.path, entry.icon, isLoadingIcon]);
+
   const handleLaunch = () => {
     onLaunchEntry(entry);
   };
@@ -40,19 +65,33 @@ const EntryItem: React.FC<EntryItemProps> = ({
       <div className="flex items-center space-x-4" onClick={handleLaunch}>
         {/* Icon - 32x32 as per requirements */}
         <div className="icon-container w-8 h-8 flex-shrink-0">
-          {entry.icon ? (
+          {isLoadingIcon ? (
+            <div className="w-8 h-8 bg-gray-600 rounded flex items-center justify-center">
+              <div className="animate-spin w-4 h-4 border-2 border-white border-t-transparent rounded-full"></div>
+            </div>
+          ) : displayIconPath ? (
             <img 
-              src={entry.icon} 
+              src={`atom://file-protocol/${displayIconPath}`} 
               alt={`${entry.name} icon`}
               className="w-8 h-8 object-cover rounded"
+              onError={(e) => {
+                // Fallback to letter avatar if icon fails to load
+                e.currentTarget.style.display = 'none';
+                const fallback = e.currentTarget.nextElementSibling as HTMLElement;
+                if (fallback) fallback.style.display = 'flex';
+              }}
             />
-          ) : (
-            <div className="w-8 h-8 bg-gray-500 rounded flex items-center justify-center">
-              <span className="text-xs text-white font-bold">
-                {entry.name.charAt(0).toUpperCase()}
-              </span>
-            </div>
-          )}
+          ) : null}
+          
+          {/* Fallback letter avatar - shown if no icon or icon fails to load */}
+          <div 
+            className="w-8 h-8 bg-gray-500 rounded flex items-center justify-center"
+            style={{ display: displayIconPath && !isLoadingIcon ? 'none' : 'flex' }}
+          >
+            <span className="text-xs text-white font-bold">
+              {entry.name.charAt(0).toUpperCase()}
+            </span>
+          </div>
         </div>
 
         {/* Entry Information */}

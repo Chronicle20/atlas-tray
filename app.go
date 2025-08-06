@@ -4,17 +4,20 @@ import (
 	"fmt"
 
 	"atlas-tray/internal/config"
+	"atlas-tray/internal/icon"
 )
 
 // App struct
 type App struct {
 	configManager *config.Manager
+	iconExtractor *icon.Extractor
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
 	return &App{
 		configManager: config.NewManager(),
+		iconExtractor: icon.New(),
 	}
 }
 
@@ -78,5 +81,27 @@ func (a *App) RenameRegion(oldName, newName string) error {
 // GetRegions returns all regions sorted alphabetically
 func (a *App) GetRegions() []string {
 	return a.configManager.GetRegions()
+}
+
+// ExtractIconFromExecutable extracts an icon from the given executable path
+// Returns the path to the extracted icon file, or empty string if extraction fails
+func (a *App) ExtractIconFromExecutable(executablePath string) string {
+	iconPath, err := a.iconExtractor.ExtractFromExecutable(executablePath)
+	if err != nil {
+		fmt.Printf("Failed to extract icon from %s: %v\n", executablePath, err)
+		return ""
+	}
+	return iconPath
+}
+
+// GetIconPathForEntry returns the appropriate icon path for an installation entry
+// Prioritizes custom icons, falls back to extracted executable icons
+func (a *App) GetIconPathForEntry(executablePath, customIconPath string) string {
+	iconPath, err := a.iconExtractor.GetIconPath(executablePath, customIconPath)
+	if err != nil {
+		fmt.Printf("Failed to get icon path for %s: %v\n", executablePath, err)
+		return ""
+	}
+	return iconPath
 }
 

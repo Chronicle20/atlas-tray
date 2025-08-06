@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { InstallationEntry } from '../../types/config';
+import * as WailsApp from '../../../wailsjs/go/main/App';
 
 interface AddEntryDialogProps {
   existingRegions: string[];
@@ -16,8 +17,33 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
   const [entryName, setEntryName] = useState('');
   const [executablePath, setExecutablePath] = useState('');
   const [customIcon, setCustomIcon] = useState('');
+  const [extractedIcon, setExtractedIcon] = useState('');
   const [args, setArgs] = useState('');
+  const [isExtractingIcon, setIsExtractingIcon] = useState(false);
 
+  // Extract icon when executable path changes
+  useEffect(() => {
+    const extractIcon = async () => {
+      if (executablePath && executablePath.toLowerCase().endsWith('.exe') && !customIcon) {
+        setIsExtractingIcon(true);
+        try {
+          const iconPath = await WailsApp.ExtractIconFromExecutable(executablePath);
+          setExtractedIcon(iconPath);
+        } catch (error) {
+          console.error('Failed to extract icon:', error);
+          setExtractedIcon('');
+        } finally {
+          setIsExtractingIcon(false);
+        }
+      } else {
+        setExtractedIcon('');
+      }
+    };
+
+    // Debounce the extraction to avoid calling it too frequently
+    const timeoutId = setTimeout(extractIcon, 500);
+    return () => clearTimeout(timeoutId);
+  }, [executablePath, customIcon]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,7 +56,7 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
     const entry: InstallationEntry = {
       name: entryName.trim(),
       path: executablePath.trim(),
-      icon: customIcon.trim() || undefined,
+      icon: customIcon.trim() || extractedIcon || undefined,
       args: args.trim() || undefined,
     };
 
@@ -41,6 +67,7 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
     setEntryName('');
     setExecutablePath('');
     setCustomIcon('');
+    setExtractedIcon('');
     setArgs('');
   };
 
@@ -131,8 +158,29 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
               value={customIcon}
               onChange={(e) => setCustomIcon(e.target.value)}
               className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-              placeholder="Path to PNG icon file"
+              placeholder="Path to PNG icon file (leave empty to auto-extract from executable)"
             />
+            
+            {/* Icon extraction status */}
+            {isExtractingIcon && (
+              <div className="mt-2 text-sm text-blue-400 flex items-center">
+                <div className="animate-spin inline-block w-4 h-4 border-2 border-current border-t-transparent rounded-full mr-2"></div>
+                Extracting icon from executable...
+              </div>
+            )}
+            
+            {extractedIcon && !customIcon && (
+              <div className="mt-2 text-sm text-green-400 flex items-center">
+                <div className="w-4 h-4 mr-2">✓</div>
+                Icon extracted successfully
+              </div>
+            )}
+            
+            {executablePath && executablePath.toLowerCase().endsWith('.exe') && !extractedIcon && !isExtractingIcon && !customIcon && (
+              <div className="mt-2 text-sm text-yellow-400">
+                Failed to extract icon from executable
+              </div>
+            )}
           </div>
 
           {/* Arguments */}
