@@ -69,28 +69,39 @@ function App() {
 
     const handleReorderEntries = async (regionName: string, reorderedEntries: InstallationEntry[]) => {
         try {
-            // Find the moves needed to reorder
-            const currentEntries = config[regionName] || [];
+            // Update the local config immediately for smooth UI feedback
+            setConfig(prevConfig => ({
+                ...prevConfig,
+                [regionName]: reorderedEntries
+            }));
             
-            for (let newIndex = 0; newIndex < reorderedEntries.length; newIndex++) {
-                const entry = reorderedEntries[newIndex];
+            // Find which entry moved and where it moved to
+            const currentEntries = config[regionName] || [];
+            let fromIndex = -1, toIndex = -1;
+            
+            // Find the first entry that is in a different position
+            for (let i = 0; i < reorderedEntries.length; i++) {
+                const newEntry = reorderedEntries[i];
                 const currentIndex = currentEntries.findIndex(e => 
-                    e.name === entry.name && e.path === entry.path
+                    e.name === newEntry.name && e.path === newEntry.path
                 );
-                
-                if (currentIndex !== -1 && currentIndex !== newIndex) {
-                    await WailsApp.MoveEntry(regionName, currentIndex, newIndex);
-                    // Update our local state for subsequent moves
-                    const updatedEntries = [...currentEntries];
-                    const [movedEntry] = updatedEntries.splice(currentIndex, 1);
-                    updatedEntries.splice(newIndex, 0, movedEntry);
-                    currentEntries.splice(0, currentEntries.length, ...updatedEntries);
+                if (currentIndex !== i) {
+                    fromIndex = currentIndex;
+                    toIndex = i;
+                    break;
                 }
             }
             
+            if (fromIndex !== -1 && toIndex !== -1) {
+                await WailsApp.MoveEntry(regionName, fromIndex, toIndex);
+            }
+            
+            // Reload configuration to ensure consistency
             await loadConfiguration();
         } catch (err) {
             setError(`Failed to reorder entries: ${err}`);
+            // Reload on error to restore correct state
+            await loadConfiguration();
         }
     };
 
