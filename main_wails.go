@@ -68,17 +68,35 @@ func main() {
 	// Register our app instance as a service
 	app.RegisterService(application.NewService(appInstance))
 
-	// Initialize system tray after creating window
-	trayManager := tray.New(app, window)
+	// Initialize system tray following official example pattern
+	systemTray := app.SystemTray.New()
 	
-	// Initialize in goroutine to prevent blocking
-	go func() {
-		if err := trayManager.Initialize(); err != nil {
-			println("System tray not available, running without tray functionality:", err.Error())
+	// Create system tray menu
+	menu := app.NewMenu()
+	menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
+		window.Show()
+		window.Focus()
+	})
+	menu.AddSeparator()
+	menu.Add("Exit").OnClick(func(ctx *application.Context) {
+		app.Quit()
+	})
+	systemTray.SetMenu(menu)
+	systemTray.SetTooltip("MapleStory Launcher")
+
+	// Set icon - simplified approach
+	trayManager := tray.New(app, window)
+	trayManager.SetIcon(systemTray)
+
+	// Handle system tray click to toggle window
+	systemTray.OnClick(func() {
+		if window.IsVisible() {
+			window.Hide()
 		} else {
-			println("System tray initialized successfully")
+			window.Show()
+			window.Focus()
 		}
-	}()
+	})
 
 	app.Run()
 }
