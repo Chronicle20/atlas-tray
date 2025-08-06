@@ -140,6 +140,127 @@ func (m *Manager) UpdateWindowState(x, y, width, height int) error {
 	return m.SaveSettings()
 }
 
+// AddEntry adds a new installation entry to a region
+func (m *Manager) AddEntry(region string, entry InstallationEntry) error {
+	if m.config == nil {
+		return fmt.Errorf("config not loaded")
+	}
+
+	if *m.config == nil {
+		*m.config = make(Config)
+	}
+
+	(*m.config)[region] = append((*m.config)[region], entry)
+	return m.SaveConfig()
+}
+
+// UpdateEntry updates an existing installation entry
+func (m *Manager) UpdateEntry(region string, index int, entry InstallationEntry) error {
+	if m.config == nil {
+		return fmt.Errorf("config not loaded")
+	}
+
+	entries, exists := (*m.config)[region]
+	if !exists || index < 0 || index >= len(entries) {
+		return fmt.Errorf("entry not found")
+	}
+
+	(*m.config)[region][index] = entry
+	return m.SaveConfig()
+}
+
+// DeleteEntry removes an installation entry from a region
+func (m *Manager) DeleteEntry(region string, index int) error {
+	if m.config == nil {
+		return fmt.Errorf("config not loaded")
+	}
+
+	entries, exists := (*m.config)[region]
+	if !exists || index < 0 || index >= len(entries) {
+		return fmt.Errorf("entry not found")
+	}
+
+	// Remove the entry
+	(*m.config)[region] = append(entries[:index], entries[index+1:]...)
+
+	// Remove region if it's empty
+	if len((*m.config)[region]) == 0 {
+		delete(*m.config, region)
+	}
+
+	return m.SaveConfig()
+}
+
+// MoveEntry moves an entry within a region (for drag-and-drop reordering)
+func (m *Manager) MoveEntry(region string, fromIndex, toIndex int) error {
+	if m.config == nil {
+		return fmt.Errorf("config not loaded")
+	}
+
+	entries, exists := (*m.config)[region]
+	if !exists || fromIndex < 0 || fromIndex >= len(entries) || toIndex < 0 || toIndex >= len(entries) {
+		return fmt.Errorf("invalid indices")
+	}
+
+	// Remove entry from old position
+	entry := entries[fromIndex]
+	entries = append(entries[:fromIndex], entries[fromIndex+1:]...)
+
+	// Insert at new position
+	if toIndex > fromIndex {
+		toIndex-- // Adjust index after removal
+	}
+	
+	entries = append(entries[:toIndex], append([]InstallationEntry{entry}, entries[toIndex:]...)...)
+	(*m.config)[region] = entries
+
+	return m.SaveConfig()
+}
+
+// RenameRegion renames a region
+func (m *Manager) RenameRegion(oldName, newName string) error {
+	if m.config == nil {
+		return fmt.Errorf("config not loaded")
+	}
+
+	entries, exists := (*m.config)[oldName]
+	if !exists {
+		return fmt.Errorf("region not found")
+	}
+
+	if oldName == newName {
+		return nil // No change needed
+	}
+
+	(*m.config)[newName] = entries
+	delete(*m.config, oldName)
+
+	return m.SaveConfig()
+}
+
+// GetRegions returns all regions sorted alphabetically
+func (m *Manager) GetRegions() []string {
+	if m.config == nil {
+		return nil
+	}
+
+	regions := make([]string, 0, len(*m.config))
+	for region := range *m.config {
+		regions = append(regions, region)
+	}
+
+	// Sort alphabetically (simple sort for now)
+	for i := 0; i < len(regions); i++ {
+		for j := i + 1; j < len(regions); j++ {
+			if regions[i] > regions[j] {
+				regions[i], regions[j] = regions[j], regions[i]
+			}
+		}
+	}
+
+	return regions
+}
+
 // defaultSettings creates default settings
 func (m *Manager) defaultSettings(appDir string) *Settings {
 	return &Settings{

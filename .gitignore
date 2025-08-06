@@ -38,3 +38,4 @@ go.work.sum
 # Frontend dependencies and build
 /frontend/node_modules/
 /frontend/dist/
+atlas-tray
