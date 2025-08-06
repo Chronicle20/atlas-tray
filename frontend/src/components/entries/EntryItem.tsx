@@ -38,13 +38,13 @@ const EntryItem: React.FC<EntryItemProps> = ({
   return (
     <div className="entry-item bg-gray-700 rounded-lg p-3 hover:bg-gray-600 transition-colors cursor-pointer group">
       <div className="flex items-center space-x-4" onClick={handleLaunch}>
-        {/* Icon */}
+        {/* Icon - 32x32 as per requirements */}
         <div className="icon-container w-8 h-8 flex-shrink-0">
           {entry.icon ? (
             <img 
               src={entry.icon} 
               alt={`${entry.name} icon`}
-              className="w-8 h-8 rounded"
+              className="w-8 h-8 object-cover rounded"
             />
           ) : (
             <div className="w-8 h-8 bg-gray-500 rounded flex items-center justify-center">

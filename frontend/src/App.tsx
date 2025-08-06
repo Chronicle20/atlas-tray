@@ -1,28 +1,191 @@
-import {useState} from 'react';
+import { useState, useEffect } from 'react';
 import logo from './assets/images/logo-universal.png';
 import './App.css';
-import {Greet} from "../wailsjs/go/main/App";
+// Temporarily using mock API until Wails bindings are generated
+import { MockApi } from './services/mockApi';
+// TODO: Replace with real API when available:
+// import { GetConfig, AddEntry, UpdateEntry, DeleteEntry, MoveEntry, RenameRegion } from "../wailsjs/go/main/App";
+import RegionSection from './components/regions/RegionSection';
+import AddEntryDialog from './components/dialogs/AddEntryDialog';
+import { Config, InstallationEntry } from './types/config';
 
 function App() {
-    const [resultText, setResultText] = useState("Please enter your name below 👇");
-    const [name, setName] = useState('');
-    const updateName = (e: any) => setName(e.target.value);
-    const updateResultText = (result: string) => setResultText(result);
+    const [config, setConfig] = useState<Config>({});
+    const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+    const [isLoading, setIsLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
 
-    function greet() {
-        Greet(name).then(updateResultText);
+    // Load configuration on component mount
+    useEffect(() => {
+        loadConfiguration();
+    }, []);
+
+    const loadConfiguration = async () => {
+        try {
+            setIsLoading(true);
+            const configData = await MockApi.GetConfig();
+            setConfig(configData || {});
+            setError(null);
+        } catch (err) {
+            setError(`Failed to load configuration: ${err}`);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleLaunchEntry = async (entry: InstallationEntry) => {
+        try {
+            // TODO: Implement launch functionality via backend
+            console.log('Launching entry:', entry);
+        } catch (err) {
+            setError(`Failed to launch ${entry.name}: ${err}`);
+        }
+    };
+
+    const handleAddEntry = async (regionName: string, entry: InstallationEntry) => {
+        try {
+            await MockApi.AddEntry(regionName, entry);
+            await loadConfiguration(); // Reload to get updated config
+            setIsAddDialogOpen(false);
+        } catch (err) {
+            setError(`Failed to add entry: ${err}`);
+        }
+    };
+
+    const handleEditEntry = async (regionName: string, entryIndex: number, entry: InstallationEntry) => {
+        try {
+            await MockApi.UpdateEntry(regionName, entryIndex, entry);
+            await loadConfiguration();
+        } catch (err) {
+            setError(`Failed to edit entry: ${err}`);
+        }
+    };
+
+    const handleDeleteEntry = async (regionName: string, entryIndex: number) => {
+        try {
+            await MockApi.DeleteEntry(regionName, entryIndex);
+            await loadConfiguration();
+        } catch (err) {
+            setError(`Failed to delete entry: ${err}`);
+        }
+    };
+
+    const handleReorderEntries = async (regionName: string, reorderedEntries: InstallationEntry[]) => {
+        try {
+            // Find the moves needed to reorder
+            const currentEntries = config[regionName] || [];
+            
+            for (let newIndex = 0; newIndex < reorderedEntries.length; newIndex++) {
+                const entry = reorderedEntries[newIndex];
+                const currentIndex = currentEntries.findIndex(e => 
+                    e.name === entry.name && e.path === entry.path
+                );
+                
+                if (currentIndex !== -1 && currentIndex !== newIndex) {
+                    await MockApi.MoveEntry(regionName, currentIndex, newIndex);
+                    // Update our local state for subsequent moves
+                    const updatedEntries = [...currentEntries];
+                    const [movedEntry] = updatedEntries.splice(currentIndex, 1);
+                    updatedEntries.splice(newIndex, 0, movedEntry);
+                    currentEntries.splice(0, currentEntries.length, ...updatedEntries);
+                }
+            }
+            
+            await loadConfiguration();
+        } catch (err) {
+            setError(`Failed to reorder entries: ${err}`);
+        }
+    };
+
+    // Sort regions alphabetically
+    const sortedRegions = Object.keys(config).sort();
+
+    if (isLoading) {
+        return (
+            <div className="min-h-screen bg-gray-900 flex items-center justify-center">
+                <div className="text-white text-lg">Loading...</div>
+            </div>
+        );
     }
 
     return (
-        <div id="App">
-            <img src={logo} id="logo" alt="logo"/>
-            <div id="result" className="result">{resultText}</div>
-            <div id="input" className="input-box">
-                <input id="name" className="input" onChange={updateName} autoComplete="off" name="input" type="text"/>
-                <button className="btn" onClick={greet}>Greet</button>
+        <div className="min-h-screen bg-gray-900 text-white">
+            {/* Header */}
+            <div className="bg-gray-800 p-4 border-b border-gray-700">
+                <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-3">
+                        <img src={logo} alt="MapleStory Launcher" className="w-8 h-8" />
+                        <h1 className="text-xl font-bold">MapleStory Launcher</h1>
+                    </div>
+                    <button
+                        onClick={() => setIsAddDialogOpen(true)}
+                        className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded transition-colors"
+                    >
+                        Add Installation
+                    </button>
+                </div>
             </div>
+
+            {/* Error Display */}
+            {error && (
+                <div className="bg-red-600 text-white p-4 border-b border-red-500">
+                    <div className="flex items-center justify-between">
+                        <span>{error}</span>
+                        <button
+                            onClick={() => setError(null)}
+                            className="ml-4 text-red-200 hover:text-white"
+                        >
+                            ×
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            {/* Main Content */}
+            <div className="p-6">
+                <div className="max-w-4xl mx-auto">
+                    {sortedRegions.length === 0 ? (
+                        <div className="text-center py-16">
+                            <img src={logo} alt="MapleStory Launcher" className="w-16 h-16 mx-auto mb-4 opacity-50" />
+                            <h2 className="text-xl text-gray-400 mb-2">No installations found</h2>
+                            <p className="text-gray-500 mb-6">
+                                Add your first MapleStory installation to get started
+                            </p>
+                            <button
+                                onClick={() => setIsAddDialogOpen(true)}
+                                className="bg-blue-600 hover:bg-blue-700 px-6 py-3 rounded-lg transition-colors"
+                            >
+                                Add Installation
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="space-y-6">
+                            {sortedRegions.map(regionName => (
+                                <RegionSection
+                                    key={regionName}
+                                    regionName={regionName}
+                                    entries={config[regionName] || []}
+                                    onLaunchEntry={handleLaunchEntry}
+                                    onEditEntry={handleEditEntry}
+                                    onDeleteEntry={handleDeleteEntry}
+                                    onReorderEntries={handleReorderEntries}
+                                />
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </div>
+
+            {/* Add Entry Dialog */}
+            {isAddDialogOpen && (
+                <AddEntryDialog
+                    existingRegions={sortedRegions}
+                    onSave={handleAddEntry}
+                    onCancel={() => setIsAddDialogOpen(false)}
+                />
+            )}
         </div>
-    )
+    );
 }
 
 export default App

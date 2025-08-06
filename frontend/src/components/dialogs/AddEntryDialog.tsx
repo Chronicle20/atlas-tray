@@ -2,16 +2,14 @@ import React, { useState } from 'react';
 import { InstallationEntry } from '../../types/config';
 
 interface AddEntryDialogProps {
-  isOpen: boolean;
   existingRegions: string[];
-  onClose: () => void;
+  onCancel: () => void;
   onSave: (regionName: string, entry: InstallationEntry) => void;
 }
 
 const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
-  isOpen,
   existingRegions,
-  onClose,
+  onCancel,
   onSave
 }) => {
   const [regionName, setRegionName] = useState('');
@@ -20,7 +18,6 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
   const [customIcon, setCustomIcon] = useState('');
   const [args, setArgs] = useState('');
 
-  if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -156,7 +153,7 @@ const AddEntryDialog: React.FC<AddEntryDialogProps> = ({
           <div className="flex space-x-3 pt-4">
             <button
               type="button"
-              onClick={onClose}
+              onClick={onCancel}
               className="flex-1 bg-gray-600 hover:bg-gray-700 text-white py-2 px-4 rounded transition-colors"
             >
               Cancel
