@@ -5,6 +5,13 @@ issues:
   exclude-dirs:
     - frontend
   exclude-rules:
+    # Exclude embed pattern issues during development/CI when frontend not built
+    - text: "pattern all:frontend/dist: no matching files found"
+      linters:
+        - typecheck
+    - text: "no matching files found"
+      linters:
+        - typecheck
     # Exclude Wails v3 internal package issues that cause build failures
     - text: "webview"
       linters:

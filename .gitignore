@@ -38,8 +38,9 @@ frontend/node_modules/
 # npm/yarn lock files (keep package-lock.json for consistency)
 # yarn.lock
 
-# Frontend build artifacts
-frontend/dist/
+# Frontend build artifacts (but keep placeholder for embed)
+frontend/dist/*
+!frontend/dist/placeholder.json
 frontend/build/
 
 # Wails build artifacts
