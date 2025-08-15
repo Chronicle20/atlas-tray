@@ -181,7 +181,7 @@ func (iv *InstallationValidator) validateExecutablePath(path string, result *Val
 	// Note: Extension validation is disabled for now as it should be a warning, not an error
 	// In a future version, we should implement a warning system separate from errors
 	// The code below validates executable extensions but is commented out to avoid treating warnings as errors
-	
+
 	// ext := strings.ToLower(filepath.Ext(path))
 	// validExts := []string{".exe", ".bat", ".cmd", ".com"}
 	// isValidExt := false

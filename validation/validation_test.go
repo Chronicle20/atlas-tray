@@ -98,13 +98,13 @@ func TestInstallationValidator_ValidateExecutablePath(t *testing.T) {
 	if err != nil {
 		t.Fatal("Failed to create test executable:", err)
 	}
-	
+
 	_, err = validExeFile.WriteString("dummy executable content")
 	if err != nil {
 		validExeFile.Close()
 		t.Fatal("Failed to write test executable content:", err)
 	}
-	
+
 	err = validExeFile.Close()
 	if err != nil {
 		t.Fatal("Failed to close test executable:", err)
@@ -124,13 +124,13 @@ func TestInstallationValidator_ValidateExecutablePath(t *testing.T) {
 	if err != nil {
 		t.Fatal("Failed to create text test file:", err)
 	}
-	
+
 	_, err = textFile.WriteString("This is a text file")
 	if err != nil {
 		textFile.Close()
 		t.Fatal("Failed to write text file content:", err)
 	}
-	
+
 	err = textFile.Close()
 	if err != nil {
 		t.Fatal("Failed to close text file:", err)
@@ -386,19 +386,19 @@ func TestConfigValidator_ValidateConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal("Failed to create test executable:", err)
 	}
-	
+
 	// Write some content to make it a non-empty file
 	_, err = validExeFile.WriteString("dummy executable content")
 	if err != nil {
 		validExeFile.Close()
 		t.Fatal("Failed to write test executable content:", err)
 	}
-	
+
 	err = validExeFile.Close()
 	if err != nil {
 		t.Fatal("Failed to close test executable:", err)
 	}
-	
+
 	// Verify the file was created successfully
 	if _, err := os.Stat(validExePath); os.IsNotExist(err) {
 		t.Fatal("Test executable file was not created successfully")
