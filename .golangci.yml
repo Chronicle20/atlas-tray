@@ -16,9 +16,7 @@ linters:
     # Additional safe linters
     - typecheck
 
-linters-settings:
-  # No special settings needed for basic linters
-  
+# No linter-specific settings needed for basic linters
 issues:
   exclude-dirs:
     - frontend
