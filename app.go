@@ -5,11 +5,13 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"changeme/config"
 	"changeme/launcher"
 	"changeme/tray"
+	"changeme/validation"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -514,7 +516,13 @@ func (a *App) ReorderInstallationsInRegion(region string, fromIndex int, toIndex
 	return nil
 }
 
-// RenameRegion renames an existing region
+// ValidateSettings validates application settings with comprehensive error handling
+func (a *App) ValidateSettings(settings config.Settings) *validation.ValidationResult {
+	validator := validation.NewSettingsValidator()
+	return validator.ValidateSettings(settings)
+}
+
+// RenameRegion renames an existing region with comprehensive validation
 func (a *App) RenameRegion(oldName string, newName string) error {
 	if a.configManager == nil {
 		return fmt.Errorf("config manager not initialized")
@@ -522,34 +530,50 @@ func (a *App) RenameRegion(oldName string, newName string) error {
 
 	log.Printf("Renaming region '%s' to '%s'", oldName, newName)
 
+	// Sanitize inputs
+	sanitizer := validation.NewInputSanitizer()
+	sanitizedOldName := sanitizer.SanitizeRegionName(oldName)
+	sanitizedNewName := sanitizer.SanitizeRegionName(newName)
+
+	// Validate new region name
+	validator := validation.NewInstallationValidator()
+	result := validation.NewValidationResult()
+	validator.ValidateRegionName(sanitizedNewName, result)
+	
+	if result.HasErrors() {
+		firstError := result.GetFirstError()
+		if firstError != nil {
+			log.Printf("Region name validation failed: %s", firstError.Message)
+			return fmt.Errorf("validation failed: %s", firstError.Message)
+		}
+		return fmt.Errorf("validation failed: unknown error")
+	}
+
 	// Use UpdateConfigSafely to perform atomic renaming with rollback capability
 	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
-		_, exists := cfg[oldName]
+		_, exists := cfg[sanitizedOldName]
 		if !exists {
-			return fmt.Errorf("region '%s' not found", oldName)
+			return fmt.Errorf("region '%s' not found", sanitizedOldName)
 		}
 
-		// Validate new name
-		if newName == "" {
-			return fmt.Errorf("new region name cannot be empty")
-		}
-
-		// Check if new name already exists (unless it's the same as the old name)
-		if oldName != newName {
-			if _, exists := cfg[newName]; exists {
-				return fmt.Errorf("region '%s' already exists", newName)
+		// Check if new name already exists (unless it's the same as the old name, case-insensitive)
+		if strings.ToLower(strings.TrimSpace(sanitizedOldName)) != strings.ToLower(strings.TrimSpace(sanitizedNewName)) {
+			for existingRegion := range cfg {
+				if strings.ToLower(strings.TrimSpace(existingRegion)) == strings.ToLower(strings.TrimSpace(sanitizedNewName)) {
+					return fmt.Errorf("region '%s' already exists", sanitizedNewName)
+				}
 			}
 		}
 
 		// If names are the same, no renaming needed
-		if oldName == newName {
+		if strings.ToLower(strings.TrimSpace(sanitizedOldName)) == strings.ToLower(strings.TrimSpace(sanitizedNewName)) {
 			return nil
 		}
 
 		// Use the existing RenameRegion method from Config model
-		cfg.RenameRegion(oldName, newName)
+		cfg.RenameRegion(sanitizedOldName, sanitizedNewName)
 
-		log.Printf("Successfully renamed region '%s' to '%s'", oldName, newName)
+		log.Printf("Successfully renamed region '%s' to '%s'", sanitizedOldName, sanitizedNewName)
 		return nil
 	})
 
@@ -564,7 +588,26 @@ func (a *App) RenameRegion(oldName string, newName string) error {
 	return nil
 }
 
-// AddInstallation adds a new installation to the specified region
+// ValidateInstallationInput validates installation input with comprehensive error handling
+func (a *App) ValidateInstallationInput(region string, installation config.Installation) *validation.ValidationResult {
+	validator := validation.NewInstallationValidator()
+	sanitizer := validation.NewInputSanitizer()
+
+	// Sanitize inputs before validation
+	sanitizedInstallation := config.Installation{
+		Name: sanitizer.SanitizeInstallationName(installation.Name),
+		Path: sanitizer.SanitizePath(installation.Path),
+		Icon: sanitizer.SanitizePath(installation.Icon),
+		Args: sanitizer.SanitizeArguments(installation.Args),
+	}
+
+	sanitizedRegion := sanitizer.SanitizeRegionName(region)
+
+	// Perform comprehensive validation
+	return validator.ValidateInstallation(sanitizedInstallation, sanitizedRegion)
+}
+
+// AddInstallation adds a new installation to the specified region with comprehensive validation
 func (a *App) AddInstallation(region string, installation config.Installation) error {
 	if a.configManager == nil {
 		return fmt.Errorf("config manager not initialized")
@@ -572,30 +615,42 @@ func (a *App) AddInstallation(region string, installation config.Installation) e
 
 	log.Printf("Adding installation '%s' to region '%s'", installation.Name, region)
 
+	// Perform comprehensive input validation
+	validationResult := a.ValidateInstallationInput(region, installation)
+	if validationResult.HasErrors() {
+		firstError := validationResult.GetFirstError()
+		if firstError != nil {
+			log.Printf("Installation validation failed: %s", firstError.Message)
+			return fmt.Errorf("validation failed: %s", firstError.Message)
+		}
+		return fmt.Errorf("validation failed: unknown error")
+	}
+
+	// Sanitize inputs
+	sanitizer := validation.NewInputSanitizer()
+	sanitizedInstallation := config.Installation{
+		Name: sanitizer.SanitizeInstallationName(installation.Name),
+		Path: sanitizer.SanitizePath(installation.Path),
+		Icon: sanitizer.SanitizePath(installation.Icon),
+		Args: sanitizer.SanitizeArguments(installation.Args),
+	}
+	sanitizedRegion := sanitizer.SanitizeRegionName(region)
+
 	// Use UpdateConfigSafely to perform atomic addition with rollback capability
 	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
-		// Validate installation data
-		if installation.Name == "" {
-			return fmt.Errorf("installation name cannot be empty")
-		}
-
-		if installation.Path == "" {
-			return fmt.Errorf("installation path cannot be empty")
-		}
-
-		// Check if installation name already exists in the region
-		if installations, exists := cfg[region]; exists {
+		// Check if installation name already exists in the region (case-insensitive)
+		if installations, exists := cfg[sanitizedRegion]; exists {
 			for _, existing := range installations {
-				if existing.Name == installation.Name {
-					return fmt.Errorf("installation '%s' already exists in region '%s'", installation.Name, region)
+				if strings.ToLower(strings.TrimSpace(existing.Name)) == strings.ToLower(strings.TrimSpace(sanitizedInstallation.Name)) {
+					return fmt.Errorf("installation '%s' already exists in region '%s'", sanitizedInstallation.Name, sanitizedRegion)
 				}
 			}
 		}
 
 		// Use the existing AddInstallation method from Config model
-		cfg.AddInstallation(region, installation)
+		cfg.AddInstallation(sanitizedRegion, sanitizedInstallation)
 
-		log.Printf("Successfully added installation '%s' to region '%s'", installation.Name, region)
+		log.Printf("Successfully added installation '%s' to region '%s'", sanitizedInstallation.Name, sanitizedRegion)
 		return nil
 	})
 
@@ -610,7 +665,7 @@ func (a *App) AddInstallation(region string, installation config.Installation) e
 	return nil
 }
 
-// UpdateInstallation updates an existing installation in the specified region
+// UpdateInstallation updates an existing installation in the specified region with comprehensive validation
 func (a *App) UpdateInstallation(region string, installationIndex int, installation config.Installation) error {
 	if a.configManager == nil {
 		return fmt.Errorf("config manager not initialized")
@@ -618,38 +673,50 @@ func (a *App) UpdateInstallation(region string, installationIndex int, installat
 
 	log.Printf("Updating installation at index %d in region '%s'", installationIndex, region)
 
+	// Perform comprehensive input validation
+	validationResult := a.ValidateInstallationInput(region, installation)
+	if validationResult.HasErrors() {
+		firstError := validationResult.GetFirstError()
+		if firstError != nil {
+			log.Printf("Installation validation failed: %s", firstError.Message)
+			return fmt.Errorf("validation failed: %s", firstError.Message)
+		}
+		return fmt.Errorf("validation failed: unknown error")
+	}
+
+	// Sanitize inputs
+	sanitizer := validation.NewInputSanitizer()
+	sanitizedInstallation := config.Installation{
+		Name: sanitizer.SanitizeInstallationName(installation.Name),
+		Path: sanitizer.SanitizePath(installation.Path),
+		Icon: sanitizer.SanitizePath(installation.Icon),
+		Args: sanitizer.SanitizeArguments(installation.Args),
+	}
+	sanitizedRegion := sanitizer.SanitizeRegionName(region)
+
 	// Use UpdateConfigSafely to perform atomic update with rollback capability
 	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
-		installations, exists := cfg[region]
+		installations, exists := cfg[sanitizedRegion]
 		if !exists {
-			return fmt.Errorf("region '%s' not found", region)
+			return fmt.Errorf("region '%s' not found", sanitizedRegion)
 		}
 
 		// Validate installation index
 		if installationIndex < 0 || installationIndex >= len(installations) {
-			return fmt.Errorf("installation index %d is out of bounds (region '%s' has %d installations)", installationIndex, region, len(installations))
+			return fmt.Errorf("installation index %d is out of bounds (region '%s' has %d installations)", installationIndex, sanitizedRegion, len(installations))
 		}
 
-		// Validate installation data
-		if installation.Name == "" {
-			return fmt.Errorf("installation name cannot be empty")
-		}
-
-		if installation.Path == "" {
-			return fmt.Errorf("installation path cannot be empty")
-		}
-
-		// Check if installation name already exists in the region (excluding current index)
+		// Check if installation name already exists in the region (excluding current index, case-insensitive)
 		for i, existing := range installations {
-			if i != installationIndex && existing.Name == installation.Name {
-				return fmt.Errorf("installation '%s' already exists in region '%s'", installation.Name, region)
+			if i != installationIndex && strings.ToLower(strings.TrimSpace(existing.Name)) == strings.ToLower(strings.TrimSpace(sanitizedInstallation.Name)) {
+				return fmt.Errorf("installation '%s' already exists in region '%s'", sanitizedInstallation.Name, sanitizedRegion)
 			}
 		}
 
 		// Use the existing UpdateInstallation method from Config model
-		cfg.UpdateInstallation(region, installationIndex, installation)
+		cfg.UpdateInstallation(sanitizedRegion, installationIndex, sanitizedInstallation)
 
-		log.Printf("Successfully updated installation at index %d in region '%s'", installationIndex, region)
+		log.Printf("Successfully updated installation at index %d in region '%s'", installationIndex, sanitizedRegion)
 		return nil
 	})
 
@@ -702,6 +769,43 @@ func (a *App) DeleteInstallation(region string, installationIndex int) error {
 	a.UpdateInstallationManagerConfig()
 
 	return nil
+}
+
+// GetValidationErrors returns detailed validation errors for an installation
+func (a *App) GetValidationErrors(region string, installation config.Installation) []validation.ValidationError {
+	validationResult := a.ValidateInstallationInput(region, installation)
+	return validationResult.Errors
+}
+
+// SanitizeInstallationInput sanitizes installation input and returns the cleaned data
+func (a *App) SanitizeInstallationInput(region string, installation config.Installation) (string, config.Installation) {
+	sanitizer := validation.NewInputSanitizer()
+	
+	sanitizedInstallation := config.Installation{
+		Name: sanitizer.SanitizeInstallationName(installation.Name),
+		Path: sanitizer.SanitizePath(installation.Path),
+		Icon: sanitizer.SanitizePath(installation.Icon),
+		Args: sanitizer.SanitizeArguments(installation.Args),
+	}
+	sanitizedRegion := sanitizer.SanitizeRegionName(region)
+	
+	return sanitizedRegion, sanitizedInstallation
+}
+
+// ValidateCustomIconData validates base64 custom icon data for frontend
+func (a *App) ValidateCustomIconData(base64Data string) *validation.ValidationResult {
+	result := validation.NewValidationResult()
+	
+	if base64Data == "" {
+		return result // Empty is valid
+	}
+	
+	// Validate the custom icon
+	if err := a.ValidateCustomIcon(base64Data); err != nil {
+		result.AddError("icon", "", err.Error(), "INVALID_CUSTOM_ICON")
+	}
+	
+	return result
 }
 
 // OpenFilePickerDialog opens a file picker dialog for selecting executable files
