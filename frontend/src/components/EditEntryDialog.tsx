@@ -11,7 +11,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { FolderOpen, Upload, X } from "lucide-react"
-import { UpdateInstallation, UploadCustomIcon, DeleteCustomIcon } from '../../bindings/changeme/app'
+import { UpdateInstallation, UploadCustomIcon, DeleteCustomIcon, OpenFilePickerDialog } from '../../bindings/changeme/app'
 import { Installation } from '../../bindings/changeme/config/models'
 
 interface EditEntryDialogProps {
@@ -162,10 +162,10 @@ export function EditEntryDialog({
 
   const handlePathSelect = async () => {
     try {
-      // Use Wails file picker (this would require a backend method)
-      // For now, we'll just use the input field
-      // TODO: Implement file picker dialog using Wails runtime
-      console.log('File picker not yet implemented')
+      const selectedPath = await OpenFilePickerDialog()
+      if (selectedPath) {
+        setFormData(prev => ({ ...prev, path: selectedPath }))
+      }
     } catch (err) {
       onError('Failed to open file picker')
     }

@@ -678,3 +678,31 @@ func (a *App) DeleteInstallation(region string, installationIndex int) error {
 
 	return nil
 }
+
+// OpenFilePickerDialog opens a file picker dialog for selecting executable files
+func (a *App) OpenFilePickerDialog() (string, error) {
+	log.Println("Opening file picker dialog for executable selection")
+
+	// Create file dialog with appropriate filters for executable files
+	dialog := application.OpenFileDialog()
+	dialog.SetTitle("Select MapleStory Executable")
+	
+	// Add filters for executable files
+	dialog.AddFilter("Executable Files (*.exe)", "*.exe")
+	dialog.AddFilter("All Files (*.*)", "*.*")
+
+	// Prompt for single file selection
+	path, err := dialog.PromptForSingleSelection()
+	if err != nil {
+		log.Printf("File picker dialog error: %v", err)
+		return "", fmt.Errorf("failed to open file picker: %v", err)
+	}
+
+	if path == "" {
+		log.Println("File picker dialog was cancelled by user")
+		return "", nil // User cancelled, return empty string
+	}
+
+	log.Printf("File selected via file picker: %s", path)
+	return path, nil
+}
