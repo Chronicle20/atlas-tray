@@ -9,22 +9,23 @@ import (
 )
 
 // Embed the tray icon
+//
 //go:embed icon.ico
 var trayIcon []byte
 
 // TrayManager manages the system tray functionality
 type TrayManager struct {
-	app        *application.App
-	systemTray *application.SystemTray
-	mainWindow *application.WebviewWindow
+	app          *application.App
+	systemTray   *application.SystemTray
+	mainWindow   *application.WebviewWindow
 	quitCallback func()
 }
 
 // NewTrayManager creates a new tray manager
 func NewTrayManager(app *application.App, mainWindow *application.WebviewWindow) *TrayManager {
 	return &TrayManager{
-		app:        app,
-		mainWindow: mainWindow,
+		app:          app,
+		mainWindow:   mainWindow,
 		quitCallback: func() { app.Quit() }, // Default quit callback
 	}
 }
@@ -54,16 +55,16 @@ func (t *TrayManager) Initialize() error {
 
 	// Create context menu for right-click
 	menu := application.NewMenu()
-	
+
 	// Add "Open Launcher" menu item
 	menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
 		log.Println("Opening launcher via context menu")
 		t.ShowMainWindow()
 	})
-	
+
 	// Add separator (if supported)
 	menu.AddSeparator()
-	
+
 	// Add "Exit" menu item
 	menu.Add("Exit").OnClick(func(ctx *application.Context) {
 		log.Println("Exiting application via context menu")
@@ -71,7 +72,7 @@ func (t *TrayManager) Initialize() error {
 			t.quitCallback()
 		}
 	})
-	
+
 	// Set the context menu on the system tray
 	t.systemTray.SetMenu(menu)
 	log.Println("Context menu created and set on system tray")

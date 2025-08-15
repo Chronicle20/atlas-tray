@@ -11,6 +11,9 @@ import (
 // creates the main window, and runs the application. It handles any errors that might occur during startup.
 func main() {
 
+	// Create the app service instance first so we can reference it
+	appService := NewApp()
+
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
@@ -20,7 +23,7 @@ func main() {
 		Name:        "MapleStory Launcher",
 		Description: "A unified launcher for multiple MapleStory installations",
 		Services: []application.Service{
-			application.NewService(NewApp()),
+			application.NewService(appService),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -59,8 +62,9 @@ func main() {
 		log.Println("System tray initialized successfully - window hidden by default")
 	}
 
-	// Store tray manager reference for cleanup
-	_ = trayManager
+	// Connect tray manager to the app service for proper integration
+	appService.SetTrayManager(trayManager)
+	log.Println("Tray manager connected to app service")
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()
