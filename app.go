@@ -68,7 +68,7 @@ func (a *App) OnStartup(ctx context.Context, options application.ServiceOptions)
 	}
 
 	// Note: System tray initialization is handled in main.go after app creation
-	
+
 	return nil
 }
 
@@ -127,7 +127,7 @@ func (a *App) UpdateWindowState(x, y, width, height int) error {
 	if a.settingsManager == nil {
 		return nil // Gracefully handle case where settings manager isn't initialized
 	}
-	
+
 	log.Printf("Updating window state: x=%d, y=%d, width=%d, height=%d", x, y, width, height)
 	return a.settingsManager.UpdateWindowState(x, y, width, height)
 }
@@ -137,7 +137,7 @@ func (a *App) SetMinimizeToTrayOnClose(minimize bool) error {
 	if a.settingsManager == nil {
 		return nil
 	}
-	
+
 	log.Printf("Setting minimize to tray on close: %t", minimize)
 	return a.settingsManager.SetMinimizeToTrayOnClose(minimize)
 }
@@ -147,14 +147,14 @@ func (a *App) SetConfigPath(path string) error {
 	if a.settingsManager == nil || a.configManager == nil {
 		return nil
 	}
-	
+
 	log.Printf("Setting config path: %s", path)
-	
+
 	// Update both managers
 	if err := a.settingsManager.SetConfigPath(path); err != nil {
 		return err
 	}
-	
+
 	return a.configManager.SetConfigPath(path)
 }
 

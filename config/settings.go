@@ -155,7 +155,7 @@ func (sm *SettingsManager) ValidateSettings() []error {
 // Reset resets settings to defaults and saves them
 func (sm *SettingsManager) Reset() error {
 	sm.settings = DefaultSettings()
-	
+
 	// Set default config path
 	defaultConfigPath, err := getDefaultConfigPath()
 	if err != nil {

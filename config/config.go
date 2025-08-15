@@ -37,7 +37,7 @@ func (cm *ConfigManager) LoadSettings() error {
 
 	// Use migration manager to load and migrate settings
 	migrationManager := NewMigrationManager("", settingsPath) // Empty config path for now
-	
+
 	// Attempt to migrate settings
 	migratedSettings, err := migrationManager.MigrateSettings()
 	if err != nil {
@@ -45,7 +45,7 @@ func (cm *ConfigManager) LoadSettings() error {
 	}
 
 	cm.settings = migratedSettings
-	
+
 	// Set default config path if empty
 	if cm.settings.ConfigPath == "" {
 		defaultConfigPath, err := getDefaultConfigPath()
@@ -73,7 +73,7 @@ func (cm *ConfigManager) SaveSettings() error {
 
 	// Use migration manager to save versioned settings
 	migrationManager := NewMigrationManager(cm.configPath, settingsPath)
-	
+
 	if err := migrationManager.SaveVersionedSettings(*cm.settings); err != nil {
 		return fmt.Errorf("failed to save versioned settings: %w", err)
 	}
@@ -99,7 +99,7 @@ func (cm *ConfigManager) LoadConfig() error {
 	}
 
 	migrationManager := NewMigrationManager(cm.configPath, settingsPath)
-	
+
 	// Attempt to migrate configuration
 	migratedConfig, err := migrationManager.MigrateConfig()
 	if err != nil {
@@ -107,7 +107,7 @@ func (cm *ConfigManager) LoadConfig() error {
 		if recoveryErr := cm.recoverFromBackup(); recoveryErr != nil {
 			return fmt.Errorf("config migration failed and recovery failed: %w (original error: %v)", recoveryErr, err)
 		}
-		
+
 		// Retry migration after recovery
 		migratedConfig, err = migrationManager.MigrateConfig()
 		if err != nil {
@@ -123,13 +123,13 @@ func (cm *ConfigManager) LoadConfig() error {
 		if recoveryErr := cm.recoverFromBackup(); recoveryErr != nil {
 			return fmt.Errorf("loaded configuration is invalid and recovery failed: %w (original error: %v)", recoveryErr, err)
 		}
-		
+
 		// Retry migration and validation after recovery
 		migratedConfig, err = migrationManager.MigrateConfig()
 		if err != nil {
 			return fmt.Errorf("config migration failed after recovery: %w", err)
 		}
-		
+
 		cm.config = *migratedConfig
 		if err := cm.validateConfig(); err != nil {
 			return fmt.Errorf("configuration is still invalid after recovery: %w", err)
@@ -167,7 +167,7 @@ func (cm *ConfigManager) SaveConfig() error {
 	}
 
 	migrationManager := NewMigrationManager(cm.configPath, settingsPath)
-	
+
 	// Perform atomic versioned write
 	if err := cm.atomicWriteVersionedConfig(migrationManager); err != nil {
 		return fmt.Errorf("failed to write versioned config file: %w", err)
@@ -305,7 +305,7 @@ func (cm *ConfigManager) createBackup() error {
 	}
 
 	backupPath := cm.configPath + ".backup"
-	
+
 	// Read original file
 	data, err := os.ReadFile(cm.configPath)
 	if err != nil {
@@ -352,10 +352,10 @@ func (cm *ConfigManager) atomicWriteConfig() error {
 func (cm *ConfigManager) atomicWriteVersionedConfig(migrationManager *MigrationManager) error {
 	// Write to temporary file first using migration manager
 	tempPath := cm.configPath + ".tmp"
-	
+
 	// Create temporary migration manager for temp file
 	tempMigrationManager := NewMigrationManager(tempPath, migrationManager.settingsPath)
-	
+
 	if err := tempMigrationManager.SaveVersionedConfig(cm.config); err != nil {
 		return fmt.Errorf("failed to write versioned temporary file: %w", err)
 	}
@@ -414,7 +414,7 @@ func (cm *ConfigManager) validateTempFile(tempPath string) error {
 // recoverFromBackup attempts to restore the configuration from a backup file
 func (cm *ConfigManager) recoverFromBackup() error {
 	backupPath := cm.configPath + ".backup"
-	
+
 	if _, err := os.Stat(backupPath); os.IsNotExist(err) {
 		return fmt.Errorf("no backup file available")
 	}

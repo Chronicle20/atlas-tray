@@ -44,13 +44,13 @@ func (mm *MigrationManager) MigrateConfig() (*Config, error) {
 			if wrapper.Version > CurrentConfigVersion {
 				return nil, fmt.Errorf("config version %d is newer than supported version %d", wrapper.Version, CurrentConfigVersion)
 			}
-			
+
 			// Apply migrations if needed
 			migratedData, err := mm.migrateConfigData(wrapper.Version, wrapper.Data)
 			if err != nil {
 				return nil, fmt.Errorf("failed to migrate config from version %d: %w", wrapper.Version, err)
 			}
-			
+
 			config := Config(migratedData)
 			return &config, nil
 		}
@@ -95,13 +95,13 @@ func (mm *MigrationManager) MigrateSettings() (*Settings, error) {
 			if wrapper.Version > CurrentSettingsVersion {
 				return nil, fmt.Errorf("settings version %d is newer than supported version %d", wrapper.Version, CurrentSettingsVersion)
 			}
-			
+
 			// Apply migrations if needed
 			migratedData, err := mm.migrateSettingsData(wrapper.Version, wrapper.Data)
 			if err != nil {
 				return nil, fmt.Errorf("failed to migrate settings from version %d: %w", wrapper.Version, err)
 			}
-			
+
 			return &migratedData, nil
 		}
 	}
@@ -162,7 +162,7 @@ func (mm *MigrationManager) SaveVersionedSettings(settings Settings) error {
 // migrateConfigData applies config migrations from source version to current version
 func (mm *MigrationManager) migrateConfigData(fromVersion int, data map[string][]Installation) (map[string][]Installation, error) {
 	currentData := data
-	
+
 	// Apply migrations sequentially from source version to current version
 	for version := fromVersion; version < CurrentConfigVersion; version++ {
 		var err error
@@ -178,7 +178,7 @@ func (mm *MigrationManager) migrateConfigData(fromVersion int, data map[string][
 // migrateSettingsData applies settings migrations from source version to current version
 func (mm *MigrationManager) migrateSettingsData(fromVersion int, data Settings) (Settings, error) {
 	currentData := data
-	
+
 	// Apply migrations sequentially from source version to current version
 	for version := fromVersion; version < CurrentSettingsVersion; version++ {
 		var err error
@@ -247,7 +247,7 @@ func IsLegacyConfig(data []byte) bool {
 		var legacyConfig Config
 		return json.Unmarshal(data, &legacyConfig) == nil
 	}
-	
+
 	// Even if it parses as a wrapper, check if it has the required version field
 	// A legacy config will parse but have Version: 0 and Data: nil
 	// A proper versioned config will have a valid version and data structure
@@ -262,7 +262,7 @@ func IsLegacySettings(data []byte) bool {
 		var legacySettings Settings
 		return json.Unmarshal(data, &legacySettings) == nil
 	}
-	
+
 	// Even if it parses as a wrapper, check if it has the required version field
 	// A legacy settings file will parse but have Version: 0 and Data with empty fields
 	// A proper versioned settings will have a valid version

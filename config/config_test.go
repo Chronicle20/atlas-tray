@@ -232,7 +232,7 @@ func TestConfigManager_BackupAndRecovery(t *testing.T) {
 		Path: "C:\\Second\\MapleStory.exe",
 	}
 	cm.config.AddInstallation("SecondRegion", installation2)
-	
+
 	err = cm.SaveConfig()
 	if err != nil {
 		t.Fatalf("Failed to save updated config: %v", err)
@@ -392,7 +392,7 @@ func TestConfigManager_RepairConfig(t *testing.T) {
 	if err := json.Unmarshal(data, &wrapper); err != nil {
 		t.Fatalf("Repaired config is not valid versioned JSON: %v", err)
 	}
-	
+
 	// Verify it's the correct version and empty
 	if wrapper.Version != CurrentConfigVersion {
 		t.Errorf("Expected version %d, got %d", CurrentConfigVersion, wrapper.Version)

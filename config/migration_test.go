@@ -177,8 +177,8 @@ func TestMigrationManager_SaveVersionedSettings(t *testing.T) {
 
 	// Create test settings
 	testSettings := Settings{
-		ConfigPath: "C:\\Test\\config.json",
-		Window:     WindowState{X: 100, Y: 100, Width: 800, Height: 600},
+		ConfigPath:            "C:\\Test\\config.json",
+		Window:                WindowState{X: 100, Y: 100, Width: 800, Height: 600},
 		MinimizeToTrayOnClose: true,
 	}
 
@@ -258,8 +258,8 @@ func TestMigrationManager_VersionedConfigRoundTrip(t *testing.T) {
 
 		for i, original := range originalInstalls {
 			migrated := migratedInstalls[i]
-			if migrated.Name != original.Name || migrated.Path != original.Path || 
-			   migrated.Icon != original.Icon || migrated.Args != original.Args {
+			if migrated.Name != original.Name || migrated.Path != original.Path ||
+				migrated.Icon != original.Icon || migrated.Args != original.Args {
 				t.Errorf("Round-trip migration corrupted installation data in region %s", region)
 			}
 		}
@@ -323,7 +323,7 @@ func TestIsLegacyConfig(t *testing.T) {
 		},
 	}
 	versionedData, _ := json.Marshal(versionedConfig)
-	
+
 	if IsLegacyConfig(versionedData) {
 		t.Error("Versioned config incorrectly identified as legacy")
 	}
@@ -333,7 +333,7 @@ func TestIsLegacyConfig(t *testing.T) {
 		"TestRegion": []Installation{{Name: "Test", Path: "C:\\test.exe"}},
 	}
 	legacyData, _ := json.Marshal(legacyConfig)
-	
+
 	if !IsLegacyConfig(legacyData) {
 		t.Error("Legacy config not correctly identified")
 	}
@@ -350,25 +350,25 @@ func TestIsLegacySettings(t *testing.T) {
 	versionedSettings := SettingsWrapper{
 		Version: 1,
 		Data: Settings{
-			ConfigPath: "C:\\test\\config.json",
-			Window: WindowState{X: 0, Y: 0, Width: 800, Height: 600},
+			ConfigPath:            "C:\\test\\config.json",
+			Window:                WindowState{X: 0, Y: 0, Width: 800, Height: 600},
 			MinimizeToTrayOnClose: true,
 		},
 	}
 	versionedData, _ := json.Marshal(versionedSettings)
-	
+
 	if IsLegacySettings(versionedData) {
 		t.Error("Versioned settings incorrectly identified as legacy")
 	}
 
 	// Test legacy settings
 	legacySettings := Settings{
-		ConfigPath: "C:\\test\\config.json",
-		Window: WindowState{X: 0, Y: 0, Width: 800, Height: 600},
+		ConfigPath:            "C:\\test\\config.json",
+		Window:                WindowState{X: 0, Y: 0, Width: 800, Height: 600},
 		MinimizeToTrayOnClose: true,
 	}
 	legacyData, _ := json.Marshal(legacySettings)
-	
+
 	if !IsLegacySettings(legacyData) {
 		t.Error("Legacy settings not correctly identified")
 	}

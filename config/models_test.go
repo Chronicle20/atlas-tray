@@ -15,7 +15,7 @@ func TestConfigOperations(t *testing.T) {
 		Icon: "C:\\Icons\\v90.png",
 		Args: "-windowed",
 	}
-	
+
 	installation2 := Installation{
 		Name: "v97",
 		Path: "C:\\Games\\MapleStory\\NA\\v97\\MapleStory.exe",
@@ -60,14 +60,14 @@ func TestConfigOperations(t *testing.T) {
 
 func TestRegionSorting(t *testing.T) {
 	config := make(Config)
-	
+
 	config.AddInstallation("KMS", Installation{Name: "test", Path: "test"})
 	config.AddInstallation("NA", Installation{Name: "test", Path: "test"})
 	config.AddInstallation("MSEA", Installation{Name: "test", Path: "test"})
 
 	regions := config.GetRegions()
 	expectedOrder := []string{"KMS", "MSEA", "NA"}
-	
+
 	for i, region := range regions {
 		if region != expectedOrder[i] {
 			t.Errorf("Region %d: expected '%s', got '%s'", i, expectedOrder[i], region)
@@ -77,14 +77,14 @@ func TestRegionSorting(t *testing.T) {
 
 func TestJSONSerialization(t *testing.T) {
 	config := make(Config)
-	
+
 	installation := Installation{
 		Name: "v90",
 		Path: "C:\\Games\\MapleStory\\NA\\v90\\MapleStory.exe",
 		Icon: "C:\\Icons\\v90.png",
 		Args: "-windowed",
 	}
-	
+
 	config.AddInstallation("NA", installation)
 
 	// Test JSON marshaling
@@ -114,7 +114,7 @@ func TestDefaultSettings(t *testing.T) {
 	settings := DefaultSettings()
 
 	if settings.Window.Width != 800 || settings.Window.Height != 600 {
-		t.Errorf("Expected default window size 800x600, got %dx%d", 
+		t.Errorf("Expected default window size 800x600, got %dx%d",
 			settings.Window.Width, settings.Window.Height)
 	}
 

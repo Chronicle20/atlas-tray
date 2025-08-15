@@ -35,7 +35,7 @@ func TestSettingsManager_LoadAndSave(t *testing.T) {
 	// Check that default settings were set
 	settings := sm.GetSettings()
 	if settings.Window.Width != 800 || settings.Window.Height != 600 {
-		t.Errorf("Expected default window size 800x600, got %dx%d", 
+		t.Errorf("Expected default window size 800x600, got %dx%d",
 			settings.Window.Width, settings.Window.Height)
 	}
 
@@ -156,7 +156,7 @@ func TestSettingsManager_Reset(t *testing.T) {
 	// Verify settings were reset to defaults
 	settings := sm.GetSettings()
 	if settings.Window.Width != 800 || settings.Window.Height != 600 {
-		t.Errorf("Expected default window size after reset, got %dx%d", 
+		t.Errorf("Expected default window size after reset, got %dx%d",
 			settings.Window.Width, settings.Window.Height)
 	}
 
