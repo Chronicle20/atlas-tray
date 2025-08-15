@@ -1,19 +1,21 @@
 import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
 import { Events } from "@wailsio/runtime";
-import { Plus, AlertCircle, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion } from '../bindings/changeme/app';
 import { Config, Installation } from '../bindings/changeme/config/models';
 import { RegionSection } from './components/RegionSection';
 import { AddEntryDialog } from './components/AddEntryDialog';
 import { EditEntryDialog } from './components/EditEntryDialog';
 import { DeleteEntryDialog } from './components/DeleteEntryDialog';
+import { Toaster } from "@/components/ui/toaster";
+import { useToast } from "@/hooks/use-toast";
 
 function App() {
   const [config, setConfig] = useState<Config>({});
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [launching, setLaunching] = useState<string | null>(null);
+  const { toast } = useToast();
   
   // Dialog states
   const [addDialogOpen, setAddDialogOpen] = useState(false);
@@ -50,12 +52,16 @@ function App() {
 
   const loadConfig = async () => {
     setLoading(true);
-    setError(null);
     try {
       const loadedConfig = await GetConfig();
       setConfig(loadedConfig || {});
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load configuration');
+      const errorMessage = err instanceof Error ? err.message : 'Failed to load configuration';
+      toast({
+        variant: "destructive",
+        title: "Configuration Error",
+        description: errorMessage,
+      });
       console.error('Error loading configuration:', err);
     } finally {
       setLoading(false);
@@ -65,15 +71,27 @@ function App() {
   const handleLaunch = async (region: string, installationIndex: number) => {
     const launchKey = `${region}-${installationIndex}`;
     setLaunching(launchKey);
-    setError(null);
     
     try {
       console.log(`Launching installation ${installationIndex} from region ${region}`);
       await LaunchInstallation(region, installationIndex);
       console.log('Launch successful');
+      
+      // Show success notification
+      const installation = config[region]?.[installationIndex];
+      toast({
+        variant: "success",
+        title: "Launch Successful",
+        description: `${installation?.name || 'Installation'} has been launched successfully.`,
+      });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to launch installation';
-      setError(errorMessage);
+      const installation = config[region]?.[installationIndex];
+      toast({
+        variant: "destructive",
+        title: "Launch Failed",
+        description: `Failed to launch ${installation?.name || 'installation'}: ${errorMessage}`,
+      });
       console.error('Launch error:', err);
     } finally {
       setLaunching(null);
@@ -108,18 +126,39 @@ function App() {
     }
   };
 
-  const handleDialogSuccess = () => {
-    setError(null);
+  const handleDialogSuccess = (operation?: 'add' | 'edit' | 'delete') => {
+    if (operation === 'add') {
+      toast({
+        variant: "success",
+        title: "Installation Added",
+        description: "The installation has been added successfully.",
+      });
+    } else if (operation === 'edit') {
+      toast({
+        variant: "success",
+        title: "Installation Updated",
+        description: "The installation has been updated successfully.",
+      });
+    } else if (operation === 'delete') {
+      toast({
+        variant: "success",
+        title: "Installation Deleted",
+        description: "The installation has been deleted successfully.",
+      });
+    }
+    
     loadConfig(); // Reload configuration to reflect changes
   };
 
   const handleDialogError = (errorMessage: string) => {
-    setError(errorMessage);
+    toast({
+      variant: "destructive",
+      title: "Operation Failed",
+      description: errorMessage,
+    });
   };
 
   const handleReorder = async (region: string, fromIndex: number, toIndex: number) => {
-    setError(null);
-    
     try {
       console.log(`Reordering in region ${region}: moving from index ${fromIndex} to ${toIndex}`);
       await ReorderInstallationsInRegion(region, fromIndex, toIndex);
@@ -129,7 +168,11 @@ function App() {
       await loadConfig();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to reorder installations';
-      setError(errorMessage);
+      toast({
+        variant: "destructive",
+        title: "Reorder Failed",
+        description: errorMessage,
+      });
       console.error('Reorder error:', err);
       
       // Reload config anyway to ensure UI is in sync
@@ -138,18 +181,26 @@ function App() {
   };
 
   const handleRenameRegion = async (oldName: string, newName: string) => {
-    setError(null);
-    
     try {
       console.log(`Renaming region from "${oldName}" to "${newName}"`);
       await RenameRegion(oldName, newName);
       console.log('Region rename successful');
       
+      toast({
+        variant: "success",
+        title: "Region Renamed",
+        description: `Region "${oldName}" has been renamed to "${newName}".`,
+      });
+      
       // Reload configuration to reflect the changes
       await loadConfig();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to rename region';
-      setError(errorMessage);
+      toast({
+        variant: "destructive",
+        title: "Rename Failed",
+        description: errorMessage,
+      });
       console.error('Region rename error:', err);
       
       // Reload config anyway to ensure UI is in sync
@@ -193,16 +244,6 @@ function App() {
         </div>
       </header>
 
-      {/* Error display */}
-      {error && (
-        <div className="mb-6 p-4 bg-destructive/10 border border-destructive/20 rounded-lg">
-          <div className="flex items-center gap-2 text-destructive">
-            <AlertCircle className="w-4 h-4" />
-            <span className="font-medium">Error</span>
-          </div>
-          <p className="text-sm text-destructive/80 mt-1">{error}</p>
-        </div>
-      )}
 
       {/* Loading state */}
       {loading && (
@@ -255,7 +296,7 @@ function App() {
       <AddEntryDialog
         open={addDialogOpen}
         onOpenChange={setAddDialogOpen}
-        onSuccess={handleDialogSuccess}
+        onSuccess={() => handleDialogSuccess('add')}
         onError={handleDialogError}
         existingRegions={sortedRegions}
       />
@@ -263,7 +304,7 @@ function App() {
       <EditEntryDialog
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
-        onSuccess={handleDialogSuccess}
+        onSuccess={() => handleDialogSuccess('edit')}
         onError={handleDialogError}
         existingRegions={sortedRegions}
         region={editDialogData?.region || ''}
@@ -274,12 +315,14 @@ function App() {
       <DeleteEntryDialog
         open={deleteDialogOpen}
         onOpenChange={setDeleteDialogOpen}
-        onSuccess={handleDialogSuccess}
+        onSuccess={() => handleDialogSuccess('delete')}
         onError={handleDialogError}
         region={editDialogData?.region || ''}
         installationIndex={editDialogData?.installationIndex || 0}
         installation={editDialogData?.installation || null}
       />
+      
+      <Toaster />
     </div>
   )
 }
