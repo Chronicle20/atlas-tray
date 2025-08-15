@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"log"
+	"time"
 
 	"changeme/config"
 	"changeme/launcher"
@@ -302,4 +304,81 @@ func (a *App) RefreshInstallationIcons() error {
 
 	log.Println("Refreshing installation icons cache")
 	return a.installationManager.RefreshInstallationIcons()
+}
+
+// UploadCustomIcon saves a custom icon from base64 encoded data
+// Returns the path where the icon was saved
+func (a *App) UploadCustomIcon(base64Data string, filename string) (string, error) {
+	if a.installationManager == nil {
+		return "", fmt.Errorf("installation manager not initialized")
+	}
+
+	// Decode base64 data
+	iconData, err := base64.StdEncoding.DecodeString(base64Data)
+	if err != nil {
+		return "", fmt.Errorf("failed to decode base64 icon data: %v", err)
+	}
+
+	iconExtractor := a.installationManager.GetIconExtractor()
+
+	// Validate the icon data
+	if err := iconExtractor.ValidateCustomIcon(iconData); err != nil {
+		return "", fmt.Errorf("invalid icon data: %v", err)
+	}
+
+	// Generate unique filename if not provided
+	if filename == "" {
+		filename = fmt.Sprintf("custom_icon_%d", time.Now().Unix())
+	}
+
+	// Save the custom icon
+	iconPath, err := iconExtractor.SaveCustomIcon(iconData, filename)
+	if err != nil {
+		return "", fmt.Errorf("failed to save custom icon: %v", err)
+	}
+
+	log.Printf("Custom icon saved to: %s", iconPath)
+	return iconPath, nil
+}
+
+// DeleteCustomIcon removes a custom icon from storage
+func (a *App) DeleteCustomIcon(iconPath string) error {
+	if a.installationManager == nil {
+		return fmt.Errorf("installation manager not initialized")
+	}
+
+	iconExtractor := a.installationManager.GetIconExtractor()
+
+	if err := iconExtractor.DeleteCustomIcon(iconPath); err != nil {
+		return fmt.Errorf("failed to delete custom icon: %v", err)
+	}
+
+	log.Printf("Custom icon deleted: %s", iconPath)
+	return nil
+}
+
+// ValidateCustomIcon checks if the provided base64 icon data is valid
+func (a *App) ValidateCustomIcon(base64Data string) error {
+	if a.installationManager == nil {
+		return fmt.Errorf("installation manager not initialized")
+	}
+
+	// Decode base64 data
+	iconData, err := base64.StdEncoding.DecodeString(base64Data)
+	if err != nil {
+		return fmt.Errorf("failed to decode base64 icon data: %v", err)
+	}
+
+	iconExtractor := a.installationManager.GetIconExtractor()
+	return iconExtractor.ValidateCustomIcon(iconData)
+}
+
+// GetCustomIconsDirectory returns the directory where custom icons are stored
+func (a *App) GetCustomIconsDirectory() (string, error) {
+	if a.installationManager == nil {
+		return "", fmt.Errorf("installation manager not initialized")
+	}
+
+	iconExtractor := a.installationManager.GetIconExtractor()
+	return iconExtractor.GetCustomIconsDir(), nil
 }

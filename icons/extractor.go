@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"unsafe"
 )
 
@@ -37,13 +38,16 @@ type ExtractorResult struct {
 
 // IconExtractor handles icon extraction from Windows executables
 type IconExtractor struct {
-	cacheDir string // Directory to cache extracted icons
+	cacheDir       string // Directory to cache extracted icons
+	customIconsDir string // Directory to store custom uploaded icons
 }
 
 // NewIconExtractor creates a new icon extractor with the specified cache directory
 func NewIconExtractor(cacheDir string) *IconExtractor {
+	customIconsDir := filepath.Join(filepath.Dir(cacheDir), "custom-icons")
 	return &IconExtractor{
-		cacheDir: cacheDir,
+		cacheDir:       cacheDir,
+		customIconsDir: customIconsDir,
 	}
 }
 
@@ -122,6 +126,73 @@ func (e *IconExtractor) loadCustomIcon(iconPath string) (image.Image, error) {
 	}
 
 	return img, nil
+}
+
+// SaveCustomIcon saves an uploaded PNG icon to the custom icons directory
+// Returns the path where the icon was saved
+func (e *IconExtractor) SaveCustomIcon(iconData []byte, filename string) (string, error) {
+	// Ensure custom icons directory exists
+	if err := os.MkdirAll(e.customIconsDir, 0755); err != nil {
+		return "", fmt.Errorf("failed to create custom icons directory: %v", err)
+	}
+
+	// Ensure filename has .png extension
+	if !strings.HasSuffix(strings.ToLower(filename), ".png") {
+		filename += ".png"
+	}
+
+	// Create the full path
+	iconPath := filepath.Join(e.customIconsDir, filename)
+
+	// Create the file
+	file, err := os.Create(iconPath)
+	if err != nil {
+		return "", fmt.Errorf("failed to create custom icon file: %v", err)
+	}
+	defer file.Close()
+
+	// Write the icon data
+	if _, err := file.Write(iconData); err != nil {
+		return "", fmt.Errorf("failed to write custom icon data: %v", err)
+	}
+
+	return iconPath, nil
+}
+
+// ValidateCustomIcon checks if the provided data is a valid PNG image
+func (e *IconExtractor) ValidateCustomIcon(iconData []byte) error {
+	// Try to decode the image data
+	reader := bytes.NewReader(iconData)
+	_, _, err := image.Decode(reader)
+	if err != nil {
+		return fmt.Errorf("invalid image data: %v", err)
+	}
+
+	// Check if it's specifically a PNG by looking at the header
+	if len(iconData) < 8 || !bytes.Equal(iconData[:8], []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}) {
+		return fmt.Errorf("image must be in PNG format")
+	}
+
+	return nil
+}
+
+// DeleteCustomIcon removes a custom icon from storage
+func (e *IconExtractor) DeleteCustomIcon(iconPath string) error {
+	// Only allow deletion of files within the custom icons directory
+	if !strings.HasPrefix(iconPath, e.customIconsDir) {
+		return fmt.Errorf("can only delete icons from custom icons directory")
+	}
+
+	if _, err := os.Stat(iconPath); os.IsNotExist(err) {
+		return nil // File doesn't exist, nothing to delete
+	}
+
+	return os.Remove(iconPath)
+}
+
+// GetCustomIconsDir returns the directory where custom icons are stored
+func (e *IconExtractor) GetCustomIconsDir() string {
+	return e.customIconsDir
 }
 
 // extractFromExecutable extracts an icon from a Windows PE executable

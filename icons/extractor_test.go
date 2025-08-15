@@ -1,9 +1,12 @@
 package icons
 
 import (
+	"bytes"
 	"image"
+	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -168,5 +171,137 @@ func TestIconSizes(t *testing.T) {
 
 	if IconSize128x128.Width != 128 || IconSize128x128.Height != 128 {
 		t.Error("IconSize128x128 has incorrect dimensions")
+	}
+}
+
+func TestSaveCustomIcon(t *testing.T) {
+	// Create a temporary cache directory
+	cacheDir := filepath.Join(os.TempDir(), "test-custom-icon-cache")
+	defer os.RemoveAll(filepath.Dir(cacheDir))
+
+	extractor := NewIconExtractor(cacheDir)
+
+	// Create a simple test PNG image
+	testImg := createPlaceholderIcon()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, testImg); err != nil {
+		t.Fatalf("Failed to encode test PNG: %v", err)
+	}
+
+	iconData := buf.Bytes()
+
+	// Test saving custom icon
+	filename := "test_icon"
+	iconPath, err := extractor.SaveCustomIcon(iconData, filename)
+	if err != nil {
+		t.Fatalf("Failed to save custom icon: %v", err)
+	}
+
+	// Verify the file was created
+	if _, err := os.Stat(iconPath); os.IsNotExist(err) {
+		t.Error("Custom icon file was not created")
+	}
+
+	// Verify the filename has .png extension
+	if !strings.HasSuffix(iconPath, ".png") {
+		t.Error("Custom icon file should have .png extension")
+	}
+
+	// Test with filename that already has .png extension
+	filename2 := "test_icon2.png"
+	iconPath2, err := extractor.SaveCustomIcon(iconData, filename2)
+	if err != nil {
+		t.Fatalf("Failed to save custom icon with .png extension: %v", err)
+	}
+
+	// Verify it doesn't add double .png extension
+	if strings.HasSuffix(iconPath2, ".png.png") {
+		t.Error("Double .png extension was added")
+	}
+}
+
+func TestValidateCustomIcon(t *testing.T) {
+	cacheDir := filepath.Join(os.TempDir(), "test-validate-icon-cache")
+	extractor := NewIconExtractor(cacheDir)
+
+	// Test with valid PNG data
+	testImg := createPlaceholderIcon()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, testImg); err != nil {
+		t.Fatalf("Failed to encode test PNG: %v", err)
+	}
+
+	iconData := buf.Bytes()
+	if err := extractor.ValidateCustomIcon(iconData); err != nil {
+		t.Errorf("Valid PNG was rejected: %v", err)
+	}
+
+	// Test with invalid data
+	invalidData := []byte("not an image")
+	if err := extractor.ValidateCustomIcon(invalidData); err == nil {
+		t.Error("Invalid data was accepted as valid PNG")
+	}
+
+	// Test with empty data
+	if err := extractor.ValidateCustomIcon([]byte{}); err == nil {
+		t.Error("Empty data was accepted as valid PNG")
+	}
+}
+
+func TestDeleteCustomIcon(t *testing.T) {
+	cacheDir := filepath.Join(os.TempDir(), "test-delete-icon-cache")
+	defer os.RemoveAll(filepath.Dir(cacheDir))
+
+	extractor := NewIconExtractor(cacheDir)
+
+	// Create a test icon first
+	testImg := createPlaceholderIcon()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, testImg); err != nil {
+		t.Fatalf("Failed to encode test PNG: %v", err)
+	}
+
+	iconData := buf.Bytes()
+	iconPath, err := extractor.SaveCustomIcon(iconData, "test_delete")
+	if err != nil {
+		t.Fatalf("Failed to save custom icon: %v", err)
+	}
+
+	// Verify the file exists
+	if _, err := os.Stat(iconPath); os.IsNotExist(err) {
+		t.Fatal("Custom icon file was not created")
+	}
+
+	// Delete the icon
+	if err := extractor.DeleteCustomIcon(iconPath); err != nil {
+		t.Errorf("Failed to delete custom icon: %v", err)
+	}
+
+	// Verify the file was deleted
+	if _, err := os.Stat(iconPath); !os.IsNotExist(err) {
+		t.Error("Custom icon file was not deleted")
+	}
+
+	// Test deleting non-existent file (should not error)
+	if err := extractor.DeleteCustomIcon(iconPath); err != nil {
+		t.Errorf("Deleting non-existent file should not error: %v", err)
+	}
+
+	// Test attempting to delete file outside custom icons directory
+	outsidePath := "/some/outside/path.png"
+	if err := extractor.DeleteCustomIcon(outsidePath); err == nil {
+		t.Error("Should not be able to delete files outside custom icons directory")
+	}
+}
+
+func TestGetCustomIconsDir(t *testing.T) {
+	cacheDir := filepath.Join(os.TempDir(), "test-get-dir-cache")
+	extractor := NewIconExtractor(cacheDir)
+
+	customDir := extractor.GetCustomIconsDir()
+	expectedDir := filepath.Join(filepath.Dir(cacheDir), "custom-icons")
+
+	if customDir != expectedDir {
+		t.Errorf("Expected custom icons directory %s, got %s", expectedDir, customDir)
 	}
 }
