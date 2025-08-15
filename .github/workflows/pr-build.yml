@@ -96,6 +96,12 @@ jobs:
     - name: Download Go modules
       run: go mod download
       
+    - name: Install Wails
+      run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+      
+    - name: Generate Wails bindings
+      run: wails3 generate bindings
+      
     - name: Install frontend dependencies
       working-directory: frontend
       run: npm ci
