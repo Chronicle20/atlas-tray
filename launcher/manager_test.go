@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -261,6 +262,200 @@ func TestShutdown(t *testing.T) {
 	// but we can verify the manager is still in a valid state
 	if manager.processes == nil {
 		t.Error("Expected processes map to still exist after shutdown")
+	}
+}
+
+func TestConcurrentProcessManagement(t *testing.T) {
+	manager := NewInstallationManager(make(config.Config))
+
+	// Test initial state
+	if manager.processCounter != 0 {
+		t.Errorf("Expected initial process counter to be 0, got %d", manager.processCounter)
+	}
+
+	if len(manager.instanceCounters) != 0 {
+		t.Errorf("Expected initial instance counters to be empty, got %d", len(manager.instanceCounters))
+	}
+}
+
+func TestProcessIDGeneration(t *testing.T) {
+	manager := NewInstallationManager(make(config.Config))
+
+	// Test process counter increments
+	for i := uint64(1); i <= 5; i++ {
+		counter := atomic.AddUint64(&manager.processCounter, 1)
+		if counter != i {
+			t.Errorf("Expected process counter %d, got %d", i, counter)
+		}
+	}
+}
+
+func TestInstanceCounterTracking(t *testing.T) {
+	manager := NewInstallationManager(make(config.Config))
+
+	installationKey := "NA_TestGame"
+
+	// Test initial count
+	count := manager.GetRunningInstanceCount("NA", "TestGame")
+	if count != 0 {
+		t.Errorf("Expected initial instance count to be 0, got %d", count)
+	}
+
+	// Manually simulate adding instances
+	manager.counterLock.Lock()
+	manager.instanceCounters[installationKey] = 3
+	manager.counterLock.Unlock()
+
+	count = manager.GetRunningInstanceCount("NA", "TestGame")
+	if count != 3 {
+		t.Errorf("Expected instance count to be 3, got %d", count)
+	}
+
+	// Test GetAllInstanceCounts
+	allCounts := manager.GetAllInstanceCounts()
+	if allCounts[installationKey] != 3 {
+		t.Errorf("Expected instance count for %s to be 3, got %d", installationKey, allCounts[installationKey])
+	}
+}
+
+func TestProcessGrouping(t *testing.T) {
+	manager := NewInstallationManager(make(config.Config))
+
+	// Create test processes for different installations
+	process1 := &Process{
+		ID:              "NA_Game1_inst1_proc1",
+		Region:          "NA",
+		InstallationKey: "NA_Game1",
+		InstanceNumber:  1,
+		Status:          ProcessStatusRunning,
+	}
+
+	process2 := &Process{
+		ID:              "NA_Game1_inst2_proc2",
+		Region:          "NA",
+		InstallationKey: "NA_Game1",
+		InstanceNumber:  2,
+		Status:          ProcessStatusRunning,
+	}
+
+	process3 := &Process{
+		ID:              "KMS_Game2_inst1_proc3",
+		Region:          "KMS",
+		InstallationKey: "KMS_Game2",
+		InstanceNumber:  1,
+		Status:          ProcessStatusRunning,
+	}
+
+	// Add processes to manager
+	manager.processLock.Lock()
+	manager.processes["NA_Game1_inst1_proc1"] = process1
+	manager.processes["NA_Game1_inst2_proc2"] = process2
+	manager.processes["KMS_Game2_inst1_proc3"] = process3
+	manager.processLock.Unlock()
+
+	// Test GetProcessesByInstallation
+	naGame1Processes := manager.GetProcessesByInstallation("NA", "Game1")
+	if len(naGame1Processes) != 2 {
+		t.Errorf("Expected 2 processes for NA_Game1, got %d", len(naGame1Processes))
+	}
+
+	kmsGame2Processes := manager.GetProcessesByInstallation("KMS", "Game2")
+	if len(kmsGame2Processes) != 1 {
+		t.Errorf("Expected 1 process for KMS_Game2, got %d", len(kmsGame2Processes))
+	}
+
+	// Test non-existent installation
+	nonExistentProcesses := manager.GetProcessesByInstallation("NA", "NonExistent")
+	if len(nonExistentProcesses) != 0 {
+		t.Errorf("Expected 0 processes for non-existent installation, got %d", len(nonExistentProcesses))
+	}
+}
+
+func TestCanLaunchConcurrently(t *testing.T) {
+	testConfig := make(config.Config)
+	testConfig["NA"] = []config.Installation{
+		{Name: "Game1", Path: "C:\\test\\game1.exe"},
+		{Name: "Game2", Path: "C:\\test\\game2.exe"},
+	}
+
+	manager := NewInstallationManager(testConfig)
+
+	// Test valid installations
+	if !manager.CanLaunchConcurrently("NA", 0) {
+		t.Error("Expected Game1 to support concurrent launches")
+	}
+
+	if !manager.CanLaunchConcurrently("NA", 1) {
+		t.Error("Expected Game2 to support concurrent launches")
+	}
+
+	// Test invalid cases
+	if manager.CanLaunchConcurrently("NONEXISTENT", 0) {
+		t.Error("Expected false for non-existent region")
+	}
+
+	if manager.CanLaunchConcurrently("NA", 10) {
+		t.Error("Expected false for out-of-range installation index")
+	}
+}
+
+func TestEnhancedProcessStructure(t *testing.T) {
+	process := &Process{
+		ID:              "NA_TestGame_inst1_proc1",
+		Region:          "NA",
+		InstallationKey: "NA_TestGame",
+		InstanceNumber:  1,
+		Status:          ProcessStatusRunning,
+		StartTime:       time.Now(),
+	}
+
+	// Verify all new fields are properly set
+	if process.InstallationKey != "NA_TestGame" {
+		t.Errorf("Expected InstallationKey 'NA_TestGame', got '%s'", process.InstallationKey)
+	}
+
+	if process.InstanceNumber != 1 {
+		t.Errorf("Expected InstanceNumber 1, got %d", process.InstanceNumber)
+	}
+
+	expectedIDPattern := "NA_TestGame_inst1_proc1"
+	if process.ID != expectedIDPattern {
+		t.Errorf("Expected ID '%s', got '%s'", expectedIDPattern, process.ID)
+	}
+}
+
+func TestTerminateAllInstancesForInstallation(t *testing.T) {
+	manager := NewInstallationManager(make(config.Config))
+
+	// Create some test processes without actual commands
+	process1 := &Process{
+		ID:              "NA_TestGame_inst1_proc1",
+		Region:          "NA",
+		InstallationKey: "NA_TestGame",
+		InstanceNumber:  1,
+		Status:          ProcessStatusStopped, // Not running
+	}
+
+	process2 := &Process{
+		ID:              "NA_TestGame_inst2_proc2",
+		Region:          "NA",
+		InstallationKey: "NA_TestGame",
+		InstanceNumber:  2,
+		Status:          ProcessStatusFailed, // Not running
+	}
+
+	// Add processes to manager
+	manager.processLock.Lock()
+	manager.processes["NA_TestGame_inst1_proc1"] = process1
+	manager.processes["NA_TestGame_inst2_proc2"] = process2
+	manager.processLock.Unlock()
+
+	// Test termination (should not produce errors for non-running processes)
+	errors := manager.TerminateAllInstancesForInstallation("NA", "TestGame")
+
+	// Should not error since neither process is running
+	if len(errors) != 0 {
+		t.Errorf("Expected 0 errors for non-running processes, got %d", len(errors))
 	}
 }
 

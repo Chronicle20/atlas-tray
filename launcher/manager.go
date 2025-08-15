@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -19,23 +20,28 @@ import (
 
 // InstallationManager manages the launching and tracking of MapleStory installations
 type InstallationManager struct {
-	config        config.Config
-	configLock    sync.RWMutex
-	processes     map[string]*Process
-	processLock   sync.RWMutex
-	ctx           context.Context
-	cancelFunc    context.CancelFunc
-	iconExtractor *icons.IconExtractor
+	config           config.Config
+	configLock       sync.RWMutex
+	processes        map[string]*Process
+	processLock      sync.RWMutex
+	processCounter   uint64         // Global process counter for unique IDs
+	instanceCounters map[string]int // Track running instances per installation key
+	counterLock      sync.RWMutex   // Protect instance counters
+	ctx              context.Context
+	cancelFunc       context.CancelFunc
+	iconExtractor    *icons.IconExtractor
 }
 
 // Process represents a running MapleStory process
 type Process struct {
-	ID           string              // Unique identifier for this process
-	Installation config.Installation // The installation that was launched
-	Region       string              // The region this installation belongs to
-	Cmd          *exec.Cmd           // The underlying command
-	StartTime    time.Time           // When the process was started
-	Status       ProcessStatus       // Current status of the process
+	ID              string              // Unique identifier for this process
+	Installation    config.Installation // The installation that was launched
+	Region          string              // The region this installation belongs to
+	InstanceNumber  int                 // Instance number for this installation (1, 2, 3, etc.)
+	InstallationKey string              // Key to identify the installation (region_installationName)
+	Cmd             *exec.Cmd           // The underlying command
+	StartTime       time.Time           // When the process was started
+	Status          ProcessStatus       // Current status of the process
 }
 
 // ProcessStatus represents the status of a running process
@@ -73,11 +79,13 @@ func NewInstallationManager(config config.Config) *InstallationManager {
 	iconExtractor := icons.NewIconExtractor(cacheDir)
 
 	return &InstallationManager{
-		config:        config,
-		processes:     make(map[string]*Process),
-		ctx:           ctx,
-		cancelFunc:    cancel,
-		iconExtractor: iconExtractor,
+		config:           config,
+		processes:        make(map[string]*Process),
+		processCounter:   0,
+		instanceCounters: make(map[string]int),
+		ctx:              ctx,
+		cancelFunc:       cancel,
+		iconExtractor:    iconExtractor,
 	}
 }
 
@@ -140,17 +148,31 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 		return "", fmt.Errorf("failed to start process: %v", err)
 	}
 
-	// Generate unique process ID
-	processID := fmt.Sprintf("%s_%s_%d", region, installation.Name, time.Now().Unix())
+	// Create installation key for instance tracking
+	installationKey := fmt.Sprintf("%s_%s", region, installation.Name)
+
+	// Generate unique process ID using atomic counter for better concurrency
+	processCounter := atomic.AddUint64(&im.processCounter, 1)
+
+	// Get and increment instance number for this installation
+	im.counterLock.Lock()
+	instanceNumber := im.instanceCounters[installationKey] + 1
+	im.instanceCounters[installationKey] = instanceNumber
+	im.counterLock.Unlock()
+
+	// Generate unique process ID combining counter and instance info
+	processID := fmt.Sprintf("%s_inst%d_proc%d", installationKey, instanceNumber, processCounter)
 
 	// Create process tracking object
 	process := &Process{
-		ID:           processID,
-		Installation: installation,
-		Region:       region,
-		Cmd:          cmd,
-		StartTime:    time.Now(),
-		Status:       ProcessStatusStarting,
+		ID:              processID,
+		Installation:    installation,
+		Region:          region,
+		InstanceNumber:  instanceNumber,
+		InstallationKey: installationKey,
+		Cmd:             cmd,
+		StartTime:       time.Now(),
+		Status:          ProcessStatusStarting,
 	}
 
 	// Add to process tracking
@@ -188,11 +210,22 @@ func (im *InstallationManager) monitorProcess(processID string) {
 
 	if err != nil {
 		process.Status = ProcessStatusFailed
-		log.Printf("Process %s failed: %v", processID, err)
+		log.Printf("Process %s (instance %d) failed: %v", processID, process.InstanceNumber, err)
 	} else {
 		process.Status = ProcessStatusStopped
-		log.Printf("Process %s completed successfully", processID)
+		log.Printf("Process %s (instance %d) completed successfully", processID, process.InstanceNumber)
 	}
+
+	// Decrement the instance counter for this installation
+	im.counterLock.Lock()
+	if count := im.instanceCounters[process.InstallationKey]; count > 0 {
+		im.instanceCounters[process.InstallationKey] = count - 1
+		// Clean up counter if no instances are running
+		if im.instanceCounters[process.InstallationKey] == 0 {
+			delete(im.instanceCounters, process.InstallationKey)
+		}
+	}
+	im.counterLock.Unlock()
 }
 
 // GetRunningProcesses returns a list of all currently running processes
@@ -456,6 +489,79 @@ func (im *InstallationManager) GetInstallationIcon(region string, installationIn
 	}
 
 	return result, nil
+}
+
+// GetProcessesByInstallation returns all processes for a specific installation
+func (im *InstallationManager) GetProcessesByInstallation(region, installationName string) map[string]*Process {
+	im.processLock.RLock()
+	defer im.processLock.RUnlock()
+
+	installationKey := fmt.Sprintf("%s_%s", region, installationName)
+	result := make(map[string]*Process)
+
+	for id, process := range im.processes {
+		if process.InstallationKey == installationKey {
+			result[id] = process
+		}
+	}
+
+	return result
+}
+
+// GetRunningInstanceCount returns the number of running instances for a specific installation
+func (im *InstallationManager) GetRunningInstanceCount(region, installationName string) int {
+	im.counterLock.RLock()
+	defer im.counterLock.RUnlock()
+
+	installationKey := fmt.Sprintf("%s_%s", region, installationName)
+	return im.instanceCounters[installationKey]
+}
+
+// GetAllInstanceCounts returns a map of all installation keys to their running instance counts
+func (im *InstallationManager) GetAllInstanceCounts() map[string]int {
+	im.counterLock.RLock()
+	defer im.counterLock.RUnlock()
+
+	result := make(map[string]int)
+	for key, count := range im.instanceCounters {
+		result[key] = count
+	}
+
+	return result
+}
+
+// CanLaunchConcurrently checks if an installation supports concurrent launches
+// For now, all installations support concurrent launches, but this method allows
+// for future configuration-based restrictions
+func (im *InstallationManager) CanLaunchConcurrently(region string, installationIndex int) bool {
+	im.configLock.RLock()
+	defer im.configLock.RUnlock()
+
+	// Validate that the installation exists
+	installations, exists := im.config[region]
+	if !exists || installationIndex < 0 || installationIndex >= len(installations) {
+		return false
+	}
+
+	// For now, all installations support concurrent launches
+	// This could be extended to check configuration flags in the future
+	return true
+}
+
+// TerminateAllInstancesForInstallation terminates all running instances of a specific installation
+func (im *InstallationManager) TerminateAllInstancesForInstallation(region, installationName string) []error {
+	processes := im.GetProcessesByInstallation(region, installationName)
+	var errors []error
+
+	for processID, process := range processes {
+		if process.Status == ProcessStatusRunning {
+			if err := im.TerminateProcess(processID); err != nil {
+				errors = append(errors, fmt.Errorf("failed to terminate process %s: %v", processID, err))
+			}
+		}
+	}
+
+	return errors
 }
 
 // RefreshInstallationIcons clears the icon cache and forces re-extraction
