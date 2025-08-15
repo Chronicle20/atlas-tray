@@ -46,14 +46,18 @@ export function InstallationItem({
 
   return (
     <div className="group flex items-center justify-between p-3 bg-background rounded border hover:bg-accent transition-colors">
-      <div className="flex items-center gap-3 flex-1 min-w-0">
-        {/* Icon placeholder - will be replaced with actual icon extraction later */}
+      <div 
+        className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer" 
+        onClick={handleLaunch}
+        title={`Click to launch ${installation.name}`}
+      >
+        {/* Installation icon - 32x32 as per specification */}
         <div className="w-8 h-8 bg-primary/10 rounded flex items-center justify-center flex-shrink-0">
           {installation.icon && !imageError ? (
             <img 
               src={installation.icon} 
               alt={`${installation.name} icon`}
-              className="w-8 h-8 rounded"
+              className="w-8 h-8 rounded object-cover"
               onError={handleImageError}
             />
           ) : (
@@ -82,7 +86,10 @@ export function InstallationItem({
           <Button 
             variant="ghost" 
             size="sm"
-            onClick={handleEdit}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleEdit();
+            }}
             className="h-8 w-8 p-0"
             title="Edit installation"
           >
@@ -94,7 +101,10 @@ export function InstallationItem({
           <Button 
             variant="ghost" 
             size="sm"
-            onClick={handleDelete}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDelete();
+            }}
             className="h-8 w-8 p-0 text-destructive hover:text-destructive"
             title="Delete installation"
           >
@@ -103,7 +113,10 @@ export function InstallationItem({
         )}
         
         <Button 
-          onClick={handleLaunch} 
+          onClick={(e) => {
+            e.stopPropagation();
+            handleLaunch();
+          }} 
           size="sm"
           disabled={isLaunching}
           className="flex items-center gap-2"
