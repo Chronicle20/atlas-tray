@@ -3,14 +3,29 @@ import { Button } from "@/components/ui/button";
 import { Events } from "@wailsio/runtime";
 import { Plus, AlertCircle, RefreshCw } from "lucide-react";
 import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion } from '../bindings/changeme/app';
-import { Config } from '../bindings/changeme/config/models';
+import { Config, Installation } from '../bindings/changeme/config/models';
 import { RegionSection } from './components/RegionSection';
+import { AddEntryDialog } from './components/AddEntryDialog';
+import { EditEntryDialog } from './components/EditEntryDialog';
+import { DeleteEntryDialog } from './components/DeleteEntryDialog';
 
 function App() {
   const [config, setConfig] = useState<Config>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [launching, setLaunching] = useState<string | null>(null);
+  
+  // Dialog states
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  
+  // Edit/Delete dialog data
+  const [editDialogData, setEditDialogData] = useState<{
+    region: string;
+    installationIndex: number;
+    installation: Installation;
+  } | null>(null);
 
   useEffect(() => {
     // Handle window closing event to implement minimize-to-tray behavior
@@ -66,18 +81,40 @@ function App() {
   };
 
   const handleAddInstallation = () => {
-    // TODO: This will open a dialog to add a new installation
-    console.log('Add new installation');
+    setAddDialogOpen(true);
   };
 
   const handleEdit = (region: string, installationIndex: number) => {
-    // TODO: This will open a dialog to edit an existing installation
-    console.log(`Edit installation ${installationIndex} in region ${region}`);
+    const installation = config[region]?.[installationIndex];
+    if (installation) {
+      setEditDialogData({
+        region,
+        installationIndex,
+        installation
+      });
+      setEditDialogOpen(true);
+    }
   };
 
   const handleDelete = (region: string, installationIndex: number) => {
-    // TODO: This will show a confirmation dialog and delete the installation
-    console.log(`Delete installation ${installationIndex} from region ${region}`);
+    const installation = config[region]?.[installationIndex];
+    if (installation) {
+      setEditDialogData({
+        region,
+        installationIndex,
+        installation
+      });
+      setDeleteDialogOpen(true);
+    }
+  };
+
+  const handleDialogSuccess = () => {
+    setError(null);
+    loadConfig(); // Reload configuration to reflect changes
+  };
+
+  const handleDialogError = (errorMessage: string) => {
+    setError(errorMessage);
   };
 
   const handleReorder = async (region: string, fromIndex: number, toIndex: number) => {
@@ -212,6 +249,36 @@ function App() {
           )}
         </>
       )}
+
+      {/* Dialogs */}
+      <AddEntryDialog
+        open={addDialogOpen}
+        onOpenChange={setAddDialogOpen}
+        onSuccess={handleDialogSuccess}
+        onError={handleDialogError}
+        existingRegions={sortedRegions}
+      />
+
+      <EditEntryDialog
+        open={editDialogOpen}
+        onOpenChange={setEditDialogOpen}
+        onSuccess={handleDialogSuccess}
+        onError={handleDialogError}
+        existingRegions={sortedRegions}
+        region={editDialogData?.region || ''}
+        installationIndex={editDialogData?.installationIndex || 0}
+        installation={editDialogData?.installation || null}
+      />
+
+      <DeleteEntryDialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        onSuccess={handleDialogSuccess}
+        onError={handleDialogError}
+        region={editDialogData?.region || ''}
+        installationIndex={editDialogData?.installationIndex || 0}
+        installation={editDialogData?.installation || null}
+      />
     </div>
   )
 }

@@ -538,3 +538,143 @@ func (a *App) RenameRegion(oldName string, newName string) error {
 
 	return nil
 }
+
+// AddInstallation adds a new installation to the specified region
+func (a *App) AddInstallation(region string, installation config.Installation) error {
+	if a.configManager == nil {
+		return fmt.Errorf("config manager not initialized")
+	}
+
+	log.Printf("Adding installation '%s' to region '%s'", installation.Name, region)
+
+	// Use UpdateConfigSafely to perform atomic addition with rollback capability
+	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
+		// Validate installation data
+		if installation.Name == "" {
+			return fmt.Errorf("installation name cannot be empty")
+		}
+
+		if installation.Path == "" {
+			return fmt.Errorf("installation path cannot be empty")
+		}
+
+		// Check if installation name already exists in the region
+		if installations, exists := cfg[region]; exists {
+			for _, existing := range installations {
+				if existing.Name == installation.Name {
+					return fmt.Errorf("installation '%s' already exists in region '%s'", installation.Name, region)
+				}
+			}
+		}
+
+		// Use the existing AddInstallation method from Config model
+		cfg.AddInstallation(region, installation)
+
+		log.Printf("Successfully added installation '%s' to region '%s'", installation.Name, region)
+		return nil
+	})
+
+	if err != nil {
+		log.Printf("Failed to add installation: %v", err)
+		return err
+	}
+
+	// Update the installation manager with the new configuration
+	a.UpdateInstallationManagerConfig()
+
+	return nil
+}
+
+// UpdateInstallation updates an existing installation in the specified region
+func (a *App) UpdateInstallation(region string, installationIndex int, installation config.Installation) error {
+	if a.configManager == nil {
+		return fmt.Errorf("config manager not initialized")
+	}
+
+	log.Printf("Updating installation at index %d in region '%s'", installationIndex, region)
+
+	// Use UpdateConfigSafely to perform atomic update with rollback capability
+	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
+		installations, exists := cfg[region]
+		if !exists {
+			return fmt.Errorf("region '%s' not found", region)
+		}
+
+		// Validate installation index
+		if installationIndex < 0 || installationIndex >= len(installations) {
+			return fmt.Errorf("installation index %d is out of bounds (region '%s' has %d installations)", installationIndex, region, len(installations))
+		}
+
+		// Validate installation data
+		if installation.Name == "" {
+			return fmt.Errorf("installation name cannot be empty")
+		}
+
+		if installation.Path == "" {
+			return fmt.Errorf("installation path cannot be empty")
+		}
+
+		// Check if installation name already exists in the region (excluding current index)
+		for i, existing := range installations {
+			if i != installationIndex && existing.Name == installation.Name {
+				return fmt.Errorf("installation '%s' already exists in region '%s'", installation.Name, region)
+			}
+		}
+
+		// Use the existing UpdateInstallation method from Config model
+		cfg.UpdateInstallation(region, installationIndex, installation)
+
+		log.Printf("Successfully updated installation at index %d in region '%s'", installationIndex, region)
+		return nil
+	})
+
+	if err != nil {
+		log.Printf("Failed to update installation: %v", err)
+		return err
+	}
+
+	// Update the installation manager with the new configuration
+	a.UpdateInstallationManagerConfig()
+
+	return nil
+}
+
+// DeleteInstallation removes an installation from the specified region
+func (a *App) DeleteInstallation(region string, installationIndex int) error {
+	if a.configManager == nil {
+		return fmt.Errorf("config manager not initialized")
+	}
+
+	log.Printf("Deleting installation at index %d from region '%s'", installationIndex, region)
+
+	// Use UpdateConfigSafely to perform atomic deletion with rollback capability
+	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
+		installations, exists := cfg[region]
+		if !exists {
+			return fmt.Errorf("region '%s' not found", region)
+		}
+
+		// Validate installation index
+		if installationIndex < 0 || installationIndex >= len(installations) {
+			return fmt.Errorf("installation index %d is out of bounds (region '%s' has %d installations)", installationIndex, region, len(installations))
+		}
+
+		installationName := installations[installationIndex].Name
+
+		// Use the existing RemoveInstallation method from Config model
+		cfg.RemoveInstallation(region, installationIndex)
+
+		log.Printf("Successfully deleted installation '%s' from region '%s'", installationName, region)
+		return nil
+	})
+
+	if err != nil {
+		log.Printf("Failed to delete installation: %v", err)
+		return err
+	}
+
+	// Update the installation manager with the new configuration
+	a.UpdateInstallationManagerConfig()
+
+	return nil
+}
