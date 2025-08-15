@@ -345,14 +345,14 @@ func parseArguments(args string) ([]string, error) {
 	var current strings.Builder
 	inQuotes := false
 	escapeNext := false
-	
+
 	for i, char := range args {
 		switch {
 		case escapeNext:
 			// Previous character was a backslash, add this character literally
 			current.WriteRune(char)
 			escapeNext = false
-			
+
 		case char == '\\':
 			// Check if this is escaping a quote
 			if i+1 < len(args) && (args[i+1] == '"' || args[i+1] == '\'') {
@@ -361,11 +361,11 @@ func parseArguments(args string) ([]string, error) {
 				// Regular backslash, add it literally
 				current.WriteRune(char)
 			}
-			
+
 		case char == '"' || char == '\'':
 			// Toggle quote state
 			inQuotes = !inQuotes
-			
+
 		case char == ' ' || char == '\t':
 			if inQuotes {
 				// Inside quotes, preserve whitespace
@@ -377,22 +377,22 @@ func parseArguments(args string) ([]string, error) {
 					current.Reset()
 				}
 			}
-			
+
 		default:
 			// Regular character
 			current.WriteRune(char)
 		}
 	}
-	
+
 	// Check for unclosed quotes
 	if inQuotes {
 		return nil, fmt.Errorf("unclosed quote in arguments")
 	}
-	
+
 	// Add the final argument if there is one
 	if current.Len() > 0 {
 		result = append(result, current.String())
 	}
-	
+
 	return result, nil
 }

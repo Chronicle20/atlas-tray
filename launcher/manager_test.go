@@ -274,31 +274,31 @@ func TestParseArguments(t *testing.T) {
 		{"-windowed", []string{"-windowed"}, false},
 		{"-windowed -nobgm", []string{"-windowed", "-nobgm"}, false},
 		{"--config=test.cfg --debug", []string{"--config=test.cfg", "--debug"}, false},
-		
+
 		// Arguments with values
 		{"-resolution 1920x1080", []string{"-resolution", "1920x1080"}, false},
 		{"-config test.cfg -debug", []string{"-config", "test.cfg", "-debug"}, false},
-		
+
 		// Quoted arguments
 		{"-name \"My Character\"", []string{"-name", "My Character"}, false},
 		{"-path \"C:\\Program Files\\Game\\game.exe\"", []string{"-path", "C:\\Program Files\\Game\\game.exe"}, false},
 		{"'single quoted'", []string{"single quoted"}, false},
-		
+
 		// Mixed quotes
 		{"-arg1 \"quoted value\" -arg2 'single quoted' -arg3 normal", []string{"-arg1", "quoted value", "-arg2", "single quoted", "-arg3", "normal"}, false},
-		
+
 		// Escaped quotes
 		{"-message \"He said \\\"Hello\\\"\"", []string{"-message", "He said \"Hello\""}, false},
 		{"-path 'C:\\Users\\John\\'s Files'", []string{"-path", "C:\\Users\\John's Files"}, false},
-		
+
 		// Multiple spaces and tabs
 		{"  -windowed    -debug  ", []string{"-windowed", "-debug"}, false},
 		{"-arg1\t\t-arg2", []string{"-arg1", "-arg2"}, false},
-		
+
 		// Empty and whitespace
 		{"", []string{}, false},
 		{"   ", []string{}, false},
-		
+
 		// Error cases
 		{"-unclosed \"quote", nil, true},
 		{"-unclosed 'quote", nil, true},
@@ -307,26 +307,26 @@ func TestParseArguments(t *testing.T) {
 	for i, test := range tests {
 		t.Run(fmt.Sprintf("Test%d_%s", i, test.input), func(t *testing.T) {
 			result, err := parseArguments(test.input)
-			
+
 			if test.hasError {
 				if err == nil {
 					t.Errorf("Expected error for input '%s', but got none", test.input)
 				}
 				return
 			}
-			
+
 			if err != nil {
 				t.Errorf("Unexpected error for input '%s': %v", test.input, err)
 				return
 			}
-			
+
 			if len(result) != len(test.expected) {
 				t.Errorf("Input '%s': expected %d arguments, got %d", test.input, len(test.expected), len(result))
 				t.Errorf("Expected: %v", test.expected)
 				t.Errorf("Got: %v", result)
 				return
 			}
-			
+
 			for j, arg := range result {
 				if arg != test.expected[j] {
 					t.Errorf("Input '%s': argument %d: expected '%s', got '%s'", test.input, j, test.expected[j], arg)

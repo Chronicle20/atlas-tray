@@ -44,6 +44,9 @@ jobs:
     - name: Verify Go modules
       run: go mod tidy && go mod verify
       
+    - name: Generate Wails bindings
+      run: wails3 generate bindings
+      
     - name: Install frontend dependencies
       working-directory: frontend
       run: npm ci
