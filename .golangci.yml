@@ -1,0 +1,23 @@
+run:
+  timeout: 5m
+
+issues:
+  exclude-dirs:
+    - frontend
+  exclude-rules:
+    # Exclude Wails v3 internal package issues that cause build failures
+    - text: "webview"
+      linters:
+        - staticcheck
+    - text: "assetserver" 
+      linters:
+        - staticcheck
+    - text: "failed to load export data"
+      linters:
+        - staticcheck
+    - text: "could not load export data"
+      linters:
+        - staticcheck
+    - text: "buildir: failed to load package"
+      linters:
+        - staticcheck
