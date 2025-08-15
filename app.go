@@ -2,19 +2,22 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 
 	"changeme/config"
+	"changeme/launcher"
 	"changeme/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // App struct represents the main application
 type App struct {
-	ctx             context.Context
-	settingsManager *config.SettingsManager
-	configManager   *config.ConfigManager
-	trayManager     *tray.TrayManager
+	ctx                 context.Context
+	settingsManager     *config.SettingsManager
+	configManager       *config.ConfigManager
+	trayManager         *tray.TrayManager
+	installationManager *launcher.InstallationManager
 }
 
 // NewApp creates a new App application struct
@@ -67,6 +70,10 @@ func (a *App) OnStartup(ctx context.Context, options application.ServiceOptions)
 		log.Println("Configuration loaded successfully")
 	}
 
+	// Initialize installation manager with the loaded configuration
+	a.installationManager = launcher.NewInstallationManager(a.configManager.GetConfig())
+	log.Println("Installation manager initialized")
+
 	// Note: System tray initialization is handled in main.go after app creation
 
 	return nil
@@ -100,7 +107,10 @@ func (a *App) OnShutdown(ctx context.Context) error {
 		a.trayManager.Cleanup()
 	}
 
-	// TODO: Cleanup any running processes if needed
+	// Clean up installation manager and any running processes
+	if a.installationManager != nil {
+		a.installationManager.Shutdown()
+	}
 
 	return nil
 }
@@ -198,4 +208,79 @@ func (a *App) HandleWindowClose() bool {
 
 	log.Println("Window will close normally")
 	return true // Allow normal window close
+}
+
+// LaunchInstallation launches a MapleStory installation by region and installation index
+func (a *App) LaunchInstallation(region string, installationIndex int) (string, error) {
+	if a.installationManager == nil {
+		return "", fmt.Errorf("installation manager not initialized")
+	}
+
+	log.Printf("Launching installation %d from region '%s'", installationIndex, region)
+	processID, err := a.installationManager.LaunchInstallation(region, installationIndex)
+	if err != nil {
+		log.Printf("Failed to launch installation: %v", err)
+		return "", err
+	}
+
+	log.Printf("Successfully launched installation with process ID: %s", processID)
+	return processID, nil
+}
+
+// GetRunningProcesses returns all currently running MapleStory processes
+func (a *App) GetRunningProcesses() map[string]*launcher.Process {
+	if a.installationManager == nil {
+		return make(map[string]*launcher.Process)
+	}
+
+	return a.installationManager.GetRunningProcesses()
+}
+
+// GetAllProcesses returns all MapleStory processes (running, stopped, and failed)
+func (a *App) GetAllProcesses() map[string]*launcher.Process {
+	if a.installationManager == nil {
+		return make(map[string]*launcher.Process)
+	}
+
+	return a.installationManager.GetAllProcesses()
+}
+
+// TerminateProcess attempts to gracefully terminate a running process
+func (a *App) TerminateProcess(processID string) error {
+	if a.installationManager == nil {
+		return fmt.Errorf("installation manager not initialized")
+	}
+
+	log.Printf("Terminating process: %s", processID)
+	err := a.installationManager.TerminateProcess(processID)
+	if err != nil {
+		log.Printf("Failed to terminate process %s: %v", processID, err)
+		return err
+	}
+
+	log.Printf("Successfully terminated process: %s", processID)
+	return nil
+}
+
+// ValidateInstallation checks if an installation is valid for launching
+func (a *App) ValidateInstallation(region string, installationIndex int) error {
+	if a.installationManager == nil {
+		return fmt.Errorf("installation manager not initialized")
+	}
+
+	return a.installationManager.ValidateInstallation(region, installationIndex)
+}
+
+// CleanupCompletedProcesses removes stopped and failed processes from tracking
+func (a *App) CleanupCompletedProcesses() {
+	if a.installationManager != nil {
+		a.installationManager.CleanupCompletedProcesses()
+	}
+}
+
+// UpdateInstallationManagerConfig updates the installation manager with the current config
+func (a *App) UpdateInstallationManagerConfig() {
+	if a.installationManager != nil && a.configManager != nil {
+		a.installationManager.UpdateConfig(a.configManager.GetConfig())
+	}
 }

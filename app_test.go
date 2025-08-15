@@ -8,7 +8,7 @@ func TestHandleWindowClose(t *testing.T) {
 	// Test with minimize to tray enabled (default)
 	t.Run("MinimizeToTrayEnabled", func(t *testing.T) {
 		app := NewApp()
-		
+
 		// The default setting should be minimize to tray = true
 		if app.settingsManager.GetMinimizeToTrayOnClose() != true {
 			t.Error("Expected default MinimizeToTrayOnClose to be true")
