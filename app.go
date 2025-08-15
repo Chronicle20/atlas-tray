@@ -441,3 +441,50 @@ func (a *App) RetryFailedProcess(processID string) (string, error) {
 	log.Printf("Retrying failed process: %s (region: %s, installation: %s)", processID, region, process.Installation.Name)
 	return a.LaunchInstallation(region, installationIndex)
 }
+
+// ReorderInstallationsInRegion reorders installations within a specific region
+func (a *App) ReorderInstallationsInRegion(region string, fromIndex int, toIndex int) error {
+	if a.configManager == nil {
+		return fmt.Errorf("config manager not initialized")
+	}
+
+	log.Printf("Reordering installations in region '%s': moving from index %d to %d", region, fromIndex, toIndex)
+
+	// Use UpdateConfigSafely to perform atomic reordering with rollback capability
+	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
+		installations, exists := cfg[region]
+		if !exists {
+			return fmt.Errorf("region '%s' not found", region)
+		}
+
+		// Validate indices
+		if fromIndex < 0 || fromIndex >= len(installations) {
+			return fmt.Errorf("fromIndex %d is out of bounds (region '%s' has %d installations)", fromIndex, region, len(installations))
+		}
+
+		if toIndex < 0 || toIndex >= len(installations) {
+			return fmt.Errorf("toIndex %d is out of bounds (region '%s' has %d installations)", toIndex, region, len(installations))
+		}
+
+		// If indices are the same, no reordering needed
+		if fromIndex == toIndex {
+			return nil
+		}
+
+		// Use the existing MoveInstallation method from Config model
+		cfg.MoveInstallation(region, fromIndex, toIndex)
+
+		log.Printf("Successfully reordered installations in region '%s' from index %d to %d", region, fromIndex, toIndex)
+		return nil
+	})
+
+	if err != nil {
+		log.Printf("Failed to reorder installations: %v", err)
+		return err
+	}
+
+	// Update the installation manager with the new configuration
+	a.UpdateInstallationManagerConfig()
+
+	return nil
+}

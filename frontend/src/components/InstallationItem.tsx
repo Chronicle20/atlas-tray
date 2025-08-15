@@ -1,12 +1,18 @@
 import { useState } from 'react';
-import { Play, Edit3, Trash2, Settings } from 'lucide-react';
+import { Play, Edit3, Trash2, Settings, GripVertical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Installation } from '../../bindings/changeme/config/models';
+import {
+  useSortable
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 
 interface InstallationItemProps {
   installation: Installation;
   region: string;
   index: number;
+  sortableId?: string;
+  isDraggable?: boolean;
   onLaunch: (region: string, installationIndex: number) => void;
   onEdit?: (region: string, installationIndex: number) => void;
   onDelete?: (region: string, installationIndex: number) => void;
@@ -17,12 +23,31 @@ export function InstallationItem({
   installation,
   region,
   index,
+  sortableId,
+  isDraggable = false,
   onLaunch,
   onEdit,
   onDelete,
   isLaunching = false
 }: InstallationItemProps) {
   const [imageError, setImageError] = useState(false);
+
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({
+    id: sortableId || `${region}-${index}`,
+    disabled: !isDraggable || isLaunching,
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+  };
 
   const handleLaunch = () => {
     onLaunch(region, index);
@@ -45,7 +70,25 @@ export function InstallationItem({
   };
 
   return (
-    <div className="group flex items-center justify-between p-3 bg-background rounded border hover:bg-accent transition-colors">
+    <div 
+      ref={setNodeRef} 
+      style={style}
+      className={`group flex items-center justify-between p-3 bg-background rounded border transition-colors ${
+        isDragging ? 'opacity-50 z-10' : 'hover:bg-accent'
+      }`}
+    >
+      {/* Drag handle (only shown when draggable) */}
+      {isDraggable && (
+        <div 
+          {...attributes} 
+          {...listeners}
+          className="cursor-grab active:cursor-grabbing p-1 text-muted-foreground hover:text-foreground touch-none"
+          title="Drag to reorder"
+        >
+          <GripVertical className="w-4 h-4" />
+        </div>
+      )}
+
       <div 
         className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer" 
         onClick={handleLaunch}

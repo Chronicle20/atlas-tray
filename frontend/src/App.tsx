@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
 import { Events } from "@wailsio/runtime";
 import { Plus, AlertCircle, RefreshCw } from "lucide-react";
-import { HandleWindowClose, GetConfig, LaunchInstallation } from '../bindings/changeme/app';
+import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion } from '../bindings/changeme/app';
 import { Config } from '../bindings/changeme/config/models';
 import { RegionSection } from './components/RegionSection';
 
@@ -80,6 +80,26 @@ function App() {
     console.log(`Delete installation ${installationIndex} from region ${region}`);
   };
 
+  const handleReorder = async (region: string, fromIndex: number, toIndex: number) => {
+    setError(null);
+    
+    try {
+      console.log(`Reordering in region ${region}: moving from index ${fromIndex} to ${toIndex}`);
+      await ReorderInstallationsInRegion(region, fromIndex, toIndex);
+      console.log('Reorder successful');
+      
+      // Reload configuration to reflect the changes
+      await loadConfig();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to reorder installations';
+      setError(errorMessage);
+      console.error('Reorder error:', err);
+      
+      // Reload config anyway to ensure UI is in sync
+      await loadConfig();
+    }
+  };
+
   // Get sorted regions (alphabetically)
   const sortedRegions = Object.keys(config).sort();
   const hasInstallations = sortedRegions.length > 0;
@@ -148,6 +168,7 @@ function App() {
                   onLaunch={handleLaunch}
                   onEdit={handleEdit}
                   onDelete={handleDelete}
+                  onReorder={handleReorder}
                   launching={launching}
                 />
               ))}
