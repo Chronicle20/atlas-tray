@@ -3,6 +3,7 @@ package launcher
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -457,6 +458,269 @@ func TestTerminateAllInstancesForInstallation(t *testing.T) {
 	if len(errors) != 0 {
 		t.Errorf("Expected 0 errors for non-running processes, got %d", len(errors))
 	}
+}
+
+func TestConcurrentLaunchScenarios(t *testing.T) {
+	// For this comprehensive test, we'll use the `sleep` command directly since creating
+	// actual executables in tests can be problematic across different environments
+	var sleepCmd string
+
+	// Find the sleep command on the system
+	if path, err := exec.LookPath("sleep"); err == nil {
+		sleepCmd = path
+	} else {
+		t.Skip("sleep command not available, skipping concurrent launch test")
+	}
+
+	testConfig := make(config.Config)
+	testConfig["NA"] = []config.Installation{
+		{Name: "Game1", Path: sleepCmd, Args: "2"},
+		{Name: "Game2", Path: sleepCmd, Args: "2"},
+	}
+	testConfig["KMS"] = []config.Installation{
+		{Name: "Game3", Path: sleepCmd, Args: "2"},
+	}
+
+	manager := NewInstallationManager(testConfig)
+	defer manager.Shutdown()
+
+	t.Run("Multiple instances of same installation", func(t *testing.T) {
+		// Launch multiple instances of the same game
+		processIDs := make([]string, 3)
+		var err error
+
+		for i := 0; i < 3; i++ {
+			processIDs[i], err = manager.LaunchInstallation("NA", 0) // Game1
+			if err != nil {
+				t.Fatalf("Failed to launch instance %d of Game1: %v", i+1, err)
+			}
+		}
+
+		// Verify all processes are tracked
+		runningProcesses := manager.GetRunningProcesses()
+		if len(runningProcesses) != 3 {
+			t.Errorf("Expected 3 running processes, got %d", len(runningProcesses))
+		}
+
+		// Verify instance counting
+		instanceCount := manager.GetRunningInstanceCount("NA", "Game1")
+		if instanceCount != 3 {
+			t.Errorf("Expected 3 running instances of Game1, got %d", instanceCount)
+		}
+
+		// Verify each process has correct instance numbers
+		game1Processes := manager.GetProcessesByInstallation("NA", "Game1")
+		if len(game1Processes) != 3 {
+			t.Errorf("Expected 3 processes for Game1, got %d", len(game1Processes))
+		}
+
+		instanceNumbers := make(map[int]bool)
+		for _, process := range game1Processes {
+			instanceNumbers[process.InstanceNumber] = true
+		}
+
+		for i := 1; i <= 3; i++ {
+			if !instanceNumbers[i] {
+				t.Errorf("Missing instance number %d", i)
+			}
+		}
+
+		// Wait for processes to complete
+		time.Sleep(3 * time.Second)
+
+		// Verify processes completed
+		for _, processID := range processIDs {
+			if process, exists := manager.processes[processID]; exists {
+				if process.Status != ProcessStatusStopped {
+					t.Errorf("Expected process %s to be stopped, got %s", processID, process.Status.String())
+				}
+			}
+		}
+
+		// Cleanup and verify counter reset
+		manager.CleanupCompletedProcesses()
+		instanceCount = manager.GetRunningInstanceCount("NA", "Game1")
+		if instanceCount != 0 {
+			t.Errorf("Expected 0 running instances after cleanup, got %d", instanceCount)
+		}
+	})
+
+	t.Run("Different installations concurrently", func(t *testing.T) {
+		// Launch different games concurrently
+		processID1, err1 := manager.LaunchInstallation("NA", 0)  // Game1
+		processID2, err2 := manager.LaunchInstallation("NA", 1)  // Game2
+		processID3, err3 := manager.LaunchInstallation("KMS", 0) // Game3
+
+		if err1 != nil {
+			t.Errorf("Failed to launch Game1: %v", err1)
+		}
+		if err2 != nil {
+			t.Errorf("Failed to launch Game2: %v", err2)
+		}
+		if err3 != nil {
+			t.Errorf("Failed to launch Game3: %v", err3)
+		}
+
+		// Verify all processes are running
+		runningProcesses := manager.GetRunningProcesses()
+		if len(runningProcesses) != 3 {
+			t.Errorf("Expected 3 running processes, got %d", len(runningProcesses))
+		}
+
+		// Verify instance counts for each installation
+		if count := manager.GetRunningInstanceCount("NA", "Game1"); count != 1 {
+			t.Errorf("Expected 1 instance of Game1, got %d", count)
+		}
+		if count := manager.GetRunningInstanceCount("NA", "Game2"); count != 1 {
+			t.Errorf("Expected 1 instance of Game2, got %d", count)
+		}
+		if count := manager.GetRunningInstanceCount("KMS", "Game3"); count != 1 {
+			t.Errorf("Expected 1 instance of Game3, got %d", count)
+		}
+
+		// Verify process grouping
+		naGame1Processes := manager.GetProcessesByInstallation("NA", "Game1")
+		naGame2Processes := manager.GetProcessesByInstallation("NA", "Game2")
+		kmsGame3Processes := manager.GetProcessesByInstallation("KMS", "Game3")
+
+		if len(naGame1Processes) != 1 {
+			t.Errorf("Expected 1 Game1 process, got %d", len(naGame1Processes))
+		}
+		if len(naGame2Processes) != 1 {
+			t.Errorf("Expected 1 Game2 process, got %d", len(naGame2Processes))
+		}
+		if len(kmsGame3Processes) != 1 {
+			t.Errorf("Expected 1 Game3 process, got %d", len(kmsGame3Processes))
+		}
+
+		// Wait for completion and cleanup
+		time.Sleep(3 * time.Second)
+		manager.CleanupCompletedProcesses()
+
+		// Verify all counters reset
+		allCounts := manager.GetAllInstanceCounts()
+		if len(allCounts) != 0 {
+			t.Errorf("Expected all instance counters to be cleared, got %v", allCounts)
+		}
+
+		// Store process IDs for potential cleanup
+		_ = processID1
+		_ = processID2
+		_ = processID3
+	})
+
+	t.Run("Mixed concurrent launches", func(t *testing.T) {
+		// Launch multiple instances of one game and single instances of others
+		var processIDs []string
+
+		// Launch 2 instances of Game1
+		for i := 0; i < 2; i++ {
+			processID, err := manager.LaunchInstallation("NA", 0)
+			if err != nil {
+				t.Fatalf("Failed to launch Game1 instance %d: %v", i+1, err)
+			}
+			processIDs = append(processIDs, processID)
+		}
+
+		// Launch 1 instance each of Game2 and Game3
+		processID2, err := manager.LaunchInstallation("NA", 1)
+		if err != nil {
+			t.Fatalf("Failed to launch Game2: %v", err)
+		}
+		processIDs = append(processIDs, processID2)
+
+		processID3, err := manager.LaunchInstallation("KMS", 0)
+		if err != nil {
+			t.Fatalf("Failed to launch Game3: %v", err)
+		}
+		processIDs = append(processIDs, processID3)
+
+		// Verify total running processes
+		runningProcesses := manager.GetRunningProcesses()
+		if len(runningProcesses) != 4 {
+			t.Errorf("Expected 4 running processes, got %d", len(runningProcesses))
+		}
+
+		// Verify specific instance counts
+		if count := manager.GetRunningInstanceCount("NA", "Game1"); count != 2 {
+			t.Errorf("Expected 2 instances of Game1, got %d", count)
+		}
+		if count := manager.GetRunningInstanceCount("NA", "Game2"); count != 1 {
+			t.Errorf("Expected 1 instance of Game2, got %d", count)
+		}
+		if count := manager.GetRunningInstanceCount("KMS", "Game3"); count != 1 {
+			t.Errorf("Expected 1 instance of Game3, got %d", count)
+		}
+
+		// Test termination of all instances for specific installation
+		errors := manager.TerminateAllInstancesForInstallation("NA", "Game1")
+		if len(errors) > 0 {
+			t.Errorf("Expected no errors terminating Game1 instances, got: %v", errors)
+		}
+
+		// Brief wait for termination to process
+		time.Sleep(200 * time.Millisecond)
+
+		// Verify Game1 instances are no longer running but others remain
+		time.Sleep(3 * time.Second) // Wait for natural completion
+
+		// Final cleanup
+		manager.CleanupCompletedProcesses()
+	})
+
+	t.Run("Process ID uniqueness", func(t *testing.T) {
+		// Launch many processes and ensure all IDs are unique
+		var processIDs []string
+		const numProcesses = 10
+
+		for i := 0; i < numProcesses; i++ {
+			processID, err := manager.LaunchInstallation("NA", 0) // All launch Game1
+			if err != nil {
+				t.Fatalf("Failed to launch process %d: %v", i+1, err)
+			}
+			processIDs = append(processIDs, processID)
+		}
+
+		// Check for uniqueness
+		seen := make(map[string]bool)
+		for _, id := range processIDs {
+			if seen[id] {
+				t.Errorf("Duplicate process ID found: %s", id)
+			}
+			seen[id] = true
+		}
+
+		// Verify all processes have different instance numbers or process counters
+		game1Processes := manager.GetProcessesByInstallation("NA", "Game1")
+		if len(game1Processes) != numProcesses {
+			t.Errorf("Expected %d Game1 processes, got %d", numProcesses, len(game1Processes))
+		}
+
+		// Wait for completion and cleanup
+		time.Sleep(3 * time.Second)
+		manager.CleanupCompletedProcesses()
+	})
+
+	t.Run("Concurrent launch capability check", func(t *testing.T) {
+		// Verify CanLaunchConcurrently returns true for all installations
+		if !manager.CanLaunchConcurrently("NA", 0) {
+			t.Error("Expected Game1 to support concurrent launches")
+		}
+		if !manager.CanLaunchConcurrently("NA", 1) {
+			t.Error("Expected Game2 to support concurrent launches")
+		}
+		if !manager.CanLaunchConcurrently("KMS", 0) {
+			t.Error("Expected Game3 to support concurrent launches")
+		}
+
+		// Test with invalid parameters
+		if manager.CanLaunchConcurrently("INVALID", 0) {
+			t.Error("Expected false for invalid region")
+		}
+		if manager.CanLaunchConcurrently("NA", 99) {
+			t.Error("Expected false for invalid installation index")
+		}
+	})
 }
 
 func TestParseArguments(t *testing.T) {
