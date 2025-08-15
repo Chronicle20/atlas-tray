@@ -20,7 +20,7 @@ linters-settings:
     enable:
       - assign
       - atomic
-      - bool
+      - bools
       - copylocks
       - errorsas
       - httpresponse
