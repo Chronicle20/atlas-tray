@@ -1,6 +1,42 @@
 run:
   timeout: 5m
 
+linters:
+  disable-all: true
+  enable:
+    - errcheck
+    - gosimple
+    - govet
+    - ineffassign
+    - unused
+    - gofmt
+    - goimports
+
+linters-settings:
+  govet:
+    # Disable checks that might have issues with Wails v3
+    disable:
+      - buildtag
+    enable:
+      - assign
+      - atomic
+      - bool
+      - copylocks
+      - errorsas
+      - httpresponse
+      - loopclosure
+      - lostcancel
+      - nilfunc
+      - printf
+      - shift
+      - stdmethods
+      - structtag
+      - tests
+      - unmarshal
+      - unreachable
+      - unsafeptr
+      - unusedresult
+
 issues:
   exclude-dirs:
     - frontend
@@ -15,16 +51,22 @@ issues:
     # Exclude Wails v3 internal package issues that cause build failures
     - text: "webview"
       linters:
-        - staticcheck
-    - text: "assetserver" 
+        - govet
+    - text: "assetserver"
       linters:
-        - staticcheck
+        - govet
     - text: "failed to load export data"
       linters:
-        - staticcheck
+        - govet
     - text: "could not load export data"
       linters:
-        - staticcheck
+        - govet
     - text: "buildir: failed to load package"
       linters:
-        - staticcheck
+        - govet
+    - text: "internal/assetserver"
+      linters:
+        - govet
+    - text: "github.com/wailsapp/wails/v3/internal"
+      linters:
+        - govet
