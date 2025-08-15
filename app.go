@@ -4,17 +4,23 @@ import (
 	"context"
 	"log"
 
+	"changeme/config"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // App struct represents the main application
 type App struct {
-	ctx context.Context
+	ctx             context.Context
+	settingsManager *config.SettingsManager
+	configManager   *config.ConfigManager
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
-	return &App{}
+	return &App{
+		settingsManager: config.NewSettingsManager(),
+		configManager:   config.NewConfigManager(),
+	}
 }
 
 // OnStartup is called when the app starts, before the first window is shown
@@ -23,10 +29,44 @@ func (a *App) OnStartup(ctx context.Context, options application.ServiceOptions)
 	a.ctx = ctx
 	log.Println("MapleStory Launcher starting up...")
 
-	// TODO: Initialize configuration management
-	// TODO: Initialize system tray
-	// TODO: Load settings and configuration files
+	// Load settings from %APPDATA%/MapleLauncher/settings.json
+	if err := a.settingsManager.Load(); err != nil {
+		log.Printf("Warning: Failed to load settings, using defaults: %v", err)
+		// Continue with default settings rather than failing startup
+	} else {
+		log.Println("Settings loaded successfully from settings.json")
+	}
 
+	// Validate loaded settings
+	if errors := a.settingsManager.ValidateSettings(); len(errors) > 0 {
+		log.Println("Settings validation warnings:")
+		for _, err := range errors {
+			log.Printf("  - %v", err)
+		}
+		// Reset to defaults if settings are severely invalid
+		if len(errors) > 2 { // Arbitrary threshold for "severely invalid"
+			log.Println("Resetting to default settings due to validation issues")
+			if err := a.settingsManager.Reset(); err != nil {
+				log.Printf("Failed to reset settings: %v", err)
+			}
+		}
+	}
+
+	// Load configuration using the settings manager
+	if err := a.configManager.LoadSettings(); err != nil {
+		log.Printf("Warning: Failed to load configuration settings: %v", err)
+		// Continue without failing startup
+	}
+
+	if err := a.configManager.LoadConfig(); err != nil {
+		log.Printf("Warning: Failed to load installation configuration: %v", err)
+		// Continue with empty configuration
+	} else {
+		log.Println("Configuration loaded successfully")
+	}
+
+	// TODO: Initialize system tray
+	
 	return nil
 }
 
@@ -35,9 +75,79 @@ func (a *App) OnStartup(ctx context.Context, options application.ServiceOptions)
 func (a *App) OnShutdown(ctx context.Context) error {
 	log.Println("MapleStory Launcher shutting down...")
 
-	// TODO: Save window state and configuration
+	// Save current settings before shutdown
+	if a.settingsManager != nil {
+		if err := a.settingsManager.Save(); err != nil {
+			log.Printf("Warning: Failed to save settings on shutdown: %v", err)
+		} else {
+			log.Println("Settings saved successfully on shutdown")
+		}
+	}
+
+	// Save current configuration before shutdown
+	if a.configManager != nil {
+		if err := a.configManager.SaveConfig(); err != nil {
+			log.Printf("Warning: Failed to save configuration on shutdown: %v", err)
+		} else {
+			log.Println("Configuration saved successfully on shutdown")
+		}
+	}
+
 	// TODO: Clean up system tray
 	// TODO: Cleanup any running processes if needed
 
 	return nil
+}
+
+// GetSettings returns the current application settings
+func (a *App) GetSettings() *config.Settings {
+	if a.settingsManager == nil {
+		return config.DefaultSettings()
+	}
+	settings := a.settingsManager.GetSettings()
+	return &settings
+}
+
+// GetConfig returns the current installations configuration
+func (a *App) GetConfig() config.Config {
+	if a.configManager == nil {
+		return make(config.Config)
+	}
+	return a.configManager.GetConfig()
+}
+
+// UpdateWindowState saves the current window state to settings
+func (a *App) UpdateWindowState(x, y, width, height int) error {
+	if a.settingsManager == nil {
+		return nil // Gracefully handle case where settings manager isn't initialized
+	}
+	
+	log.Printf("Updating window state: x=%d, y=%d, width=%d, height=%d", x, y, width, height)
+	return a.settingsManager.UpdateWindowState(x, y, width, height)
+}
+
+// SetMinimizeToTrayOnClose updates the minimize to tray setting
+func (a *App) SetMinimizeToTrayOnClose(minimize bool) error {
+	if a.settingsManager == nil {
+		return nil
+	}
+	
+	log.Printf("Setting minimize to tray on close: %t", minimize)
+	return a.settingsManager.SetMinimizeToTrayOnClose(minimize)
+}
+
+// SetConfigPath updates the configuration file path
+func (a *App) SetConfigPath(path string) error {
+	if a.settingsManager == nil || a.configManager == nil {
+		return nil
+	}
+	
+	log.Printf("Setting config path: %s", path)
+	
+	// Update both managers
+	if err := a.settingsManager.SetConfigPath(path); err != nil {
+		return err
+	}
+	
+	return a.configManager.SetConfigPath(path)
 }
