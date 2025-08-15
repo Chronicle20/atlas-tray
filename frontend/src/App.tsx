@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
-import { Events } from "@wailsio/runtime";
+import { Events, Window } from "@wailsio/runtime";
 import { Plus, RefreshCw } from "lucide-react";
-import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion } from '../bindings/changeme/app';
+import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState } from '../bindings/changeme/app';
 import { Config, Installation } from '../bindings/changeme/config/models';
 import { RegionSection } from './components/RegionSection';
 import { AddEntryDialog } from './components/AddEntryDialog';
@@ -43,6 +43,50 @@ function App() {
     });
 
     return unregister;
+  }, []);
+
+  useEffect(() => {
+    // Handle window position and size changes to persist window state
+    let moveTimeout: NodeJS.Timeout;
+    let resizeTimeout: NodeJS.Timeout;
+
+    const saveWindowState = async () => {
+      try {
+        const position = await Window.Position();
+        const size = await Window.Size();
+        
+        console.log(`Saving window state: x=${position.x}, y=${position.y}, width=${size.width}, height=${size.height}`);
+        await UpdateWindowState(position.x, position.y, size.width, size.height);
+      } catch (error) {
+        console.error('Error saving window state:', error);
+      }
+    };
+
+    // Debounced save function to avoid excessive save calls during dragging/resizing
+    const debouncedSave = (timeout: NodeJS.Timeout | undefined, delay: number) => {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+      return setTimeout(saveWindowState, delay);
+    };
+
+    const unregisterMove = Events.On("common:WindowDidMove", async () => {
+      // Debounce to avoid saving too frequently during window dragging
+      moveTimeout = debouncedSave(moveTimeout, 500);
+    });
+
+    const unregisterResize = Events.On("common:WindowDidResize", async () => {
+      // Debounce to avoid saving too frequently during window resizing
+      resizeTimeout = debouncedSave(resizeTimeout, 500);
+    });
+
+    return () => {
+      // Clear any pending timeouts and unregister event listeners
+      if (moveTimeout) clearTimeout(moveTimeout);
+      if (resizeTimeout) clearTimeout(resizeTimeout);
+      unregisterMove();
+      unregisterResize();
+    };
   }, []);
 
   // Load configuration on component mount

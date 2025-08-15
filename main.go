@@ -14,6 +14,14 @@ func main() {
 	// Create the app service instance first so we can reference it
 	appService := NewApp()
 
+	// Load settings early to get window state for initial window creation
+	if err := appService.settingsManager.Load(); err != nil {
+		log.Printf("Warning: Failed to load settings for window state, using defaults: %v", err)
+	}
+
+	// Get saved window state
+	windowState := appService.settingsManager.GetWindowState()
+
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
@@ -33,15 +41,17 @@ func main() {
 		},
 	})
 
-	// Create a new window with the necessary options.
+	// Create a new window with the necessary options using saved window state.
 	// 'Title' is the title of the window.
 	// 'Mac' options tailor the window when running on macOS.
 	// 'BackgroundColour' is the background colour of the window.
 	// 'URL' is the URL that will be loaded into the webview.
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "MapleStory Launcher",
-		Width:  800,
-		Height: 600,
+		Width:  windowState.Width,
+		Height: windowState.Height,
+		X:      windowState.X,
+		Y:      windowState.Y,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
