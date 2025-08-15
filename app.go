@@ -5,6 +5,7 @@ import (
 	"log"
 
 	"changeme/config"
+	"changeme/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -13,6 +14,7 @@ type App struct {
 	ctx             context.Context
 	settingsManager *config.SettingsManager
 	configManager   *config.ConfigManager
+	trayManager     *tray.TrayManager
 }
 
 // NewApp creates a new App application struct
@@ -65,7 +67,7 @@ func (a *App) OnStartup(ctx context.Context, options application.ServiceOptions)
 		log.Println("Configuration loaded successfully")
 	}
 
-	// TODO: Initialize system tray
+	// Note: System tray initialization is handled in main.go after app creation
 	
 	return nil
 }
@@ -93,7 +95,11 @@ func (a *App) OnShutdown(ctx context.Context) error {
 		}
 	}
 
-	// TODO: Clean up system tray
+	// Clean up system tray
+	if a.trayManager != nil {
+		a.trayManager.Cleanup()
+	}
+
 	// TODO: Cleanup any running processes if needed
 
 	return nil
@@ -150,4 +156,23 @@ func (a *App) SetConfigPath(path string) error {
 	}
 	
 	return a.configManager.SetConfigPath(path)
+}
+
+// SetTrayManager sets the tray manager for the application
+func (a *App) SetTrayManager(trayManager *tray.TrayManager) {
+	a.trayManager = trayManager
+}
+
+// ShowMainWindow shows the main window via tray manager
+func (a *App) ShowMainWindow() {
+	if a.trayManager != nil {
+		a.trayManager.ShowMainWindow()
+	}
+}
+
+// HideMainWindow hides the main window via tray manager
+func (a *App) HideMainWindow() {
+	if a.trayManager != nil {
+		a.trayManager.HideMainWindow()
+	}
 }

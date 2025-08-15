@@ -2,7 +2,7 @@ module changeme
 
 go 1.24.0
 
-require github.com/wailsapp/wails/v3 v3.0.0-alpha.19
+require github.com/wailsapp/wails/v3 v3.0.0-alpha.24
 
 require (
 	dario.cat/mergo v1.0.1 // indirect

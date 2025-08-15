@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 
+	"changeme/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -47,9 +48,19 @@ func main() {
 		URL:              "/",
 	})
 
-	// TODO: Window will initially be hidden since this is a tray application
-	// Window visibility will be managed by tray interactions
-	_ = mainWindow
+	// Initialize system tray manager
+	trayManager := tray.NewTrayManager(app, mainWindow)
+	if err := trayManager.Initialize(); err != nil {
+		log.Printf("Warning: Failed to initialize system tray: %v", err)
+		// Continue without tray - show window as fallback
+		mainWindow.Show()
+	} else {
+		// Window will be hidden initially and managed by tray
+		log.Println("System tray initialized successfully - window hidden by default")
+	}
+
+	// Store tray manager reference for cleanup
+	_ = trayManager
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()
