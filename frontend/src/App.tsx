@@ -1,5 +1,7 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
+import { Events } from "@wailsio/runtime";
+import { HandleWindowClose } from '../bindings/changeme/app';
 
 function App() {
   const [installations] = useState([
@@ -7,6 +9,22 @@ function App() {
     { id: 2, region: 'NA', name: 'v97', path: 'C:\\Games\\MapleStory\\NA\\v97\\MapleStory.exe' },
     { id: 3, region: 'KMS', name: 'v1.2.347', path: 'C:\\Games\\MapleStory\\KMS\\1.2.347\\MapleStory.exe' },
   ]);
+
+  useEffect(() => {
+    // Handle window closing event to implement minimize-to-tray behavior
+    const unregister = Events.On("common:WindowClosing", async () => {
+      try {
+        const shouldClose = await HandleWindowClose();
+        console.log(`Window close handling result: ${shouldClose}`);
+        // The backend will handle the actual minimize-to-tray logic
+        // If shouldClose is false, the window will be hidden instead of closed
+      } catch (error) {
+        console.error('Error handling window close:', error);
+      }
+    });
+
+    return unregister;
+  }, []);
 
   const handleLaunch = (installation: typeof installations[0]) => {
     // TODO: This will call the backend service to launch the game

@@ -176,3 +176,26 @@ func (a *App) HideMainWindow() {
 		a.trayManager.HideMainWindow()
 	}
 }
+
+// HandleWindowClose handles window close event based on minimize to tray setting
+// Returns true if the window should be allowed to close, false if it should minimize to tray
+func (a *App) HandleWindowClose() bool {
+	if a.settingsManager == nil {
+		// If no settings manager, allow normal close
+		log.Println("No settings manager available, allowing window to close normally")
+		return true
+	}
+
+	minimizeToTray := a.settingsManager.GetMinimizeToTrayOnClose()
+	log.Printf("Window close requested, minimize to tray setting: %t", minimizeToTray)
+
+	if minimizeToTray {
+		// Hide the window instead of closing
+		a.HideMainWindow()
+		log.Println("Window minimized to tray instead of closing")
+		return false // Prevent actual window close
+	}
+
+	log.Println("Window will close normally")
+	return true // Allow normal window close
+}

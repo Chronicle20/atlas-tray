@@ -29,7 +29,7 @@ func main() {
 			Handler: application.AssetFileServerFS(assets),
 		},
 		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 	})
 
@@ -50,6 +50,10 @@ func main() {
 		BackgroundColour: application.NewRGB(255, 255, 255),
 		URL:              "/",
 	})
+
+	// Note: Window close handling will be implemented via frontend event listener
+	// calling the HandleWindowClose service method. With ApplicationShouldTerminateAfterLastWindowClosed
+	// set to false, the app will continue running in the background when window is closed.
 
 	// Initialize system tray manager
 	trayManager := tray.NewTrayManager(app, mainWindow)
