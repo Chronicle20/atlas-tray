@@ -74,6 +74,11 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
       
+    - name: Install Linux dependencies for Wails
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      
     - name: Setup Go
       uses: actions/setup-go@v5
       with:
@@ -108,7 +113,17 @@ jobs:
         fi
       
     - name: Run Go vet
-      run: go vet ./...
+      run: |
+        # Run go vet with platform-specific tags
+        if [[ "$RUNNER_OS" == "Linux" ]]; then
+          go vet -tags linux ./...
+        elif [[ "$RUNNER_OS" == "Windows" ]]; then
+          go vet -tags windows ./...
+        elif [[ "$RUNNER_OS" == "macOS" ]]; then
+          go vet -tags darwin ./...
+        else
+          go vet ./...
+        fi
         
     - name: Validate frontend code
       working-directory: frontend
