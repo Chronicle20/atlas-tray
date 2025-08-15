@@ -178,21 +178,22 @@ func (iv *InstallationValidator) validateExecutablePath(path string, result *Val
 		return
 	}
 
-	// Check if it has a reasonable executable extension (Windows)
-	ext := strings.ToLower(filepath.Ext(path))
-	validExts := []string{".exe", ".bat", ".cmd", ".com"}
-	isValidExt := false
-	for _, validExt := range validExts {
-		if ext == validExt {
-			isValidExt = true
-			break
-		}
-	}
-
-	if !isValidExt {
-		result.AddError("path", path, fmt.Sprintf("File does not have a recognized executable extension. Expected: %s", strings.Join(validExts, ", ")), "INVALID_EXTENSION")
-		// This is a warning, not a hard error - continue validation
-	}
+	// Note: Extension validation is disabled for now as it should be a warning, not an error
+	// In a future version, we should implement a warning system separate from errors
+	// The code below validates executable extensions but is commented out to avoid treating warnings as errors
+	
+	// ext := strings.ToLower(filepath.Ext(path))
+	// validExts := []string{".exe", ".bat", ".cmd", ".com"}
+	// isValidExt := false
+	// for _, validExt := range validExts {
+	//     if ext == validExt {
+	//         isValidExt = true
+	//         break
+	//     }
+	// }
+	// if !isValidExt {
+	//     result.AddWarning("path", path, fmt.Sprintf("File does not have a recognized executable extension. Expected: %s", strings.Join(validExts, ", ")), "INVALID_EXTENSION")
+	// }
 
 	// Check path length (Windows MAX_PATH limitation)
 	if len(path) > 260 {
