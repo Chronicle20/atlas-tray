@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
 import { Events } from "@wailsio/runtime";
 import { Plus, AlertCircle, RefreshCw } from "lucide-react";
-import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion } from '../bindings/changeme/app';
+import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion } from '../bindings/changeme/app';
 import { Config } from '../bindings/changeme/config/models';
 import { RegionSection } from './components/RegionSection';
 
@@ -100,6 +100,26 @@ function App() {
     }
   };
 
+  const handleRenameRegion = async (oldName: string, newName: string) => {
+    setError(null);
+    
+    try {
+      console.log(`Renaming region from "${oldName}" to "${newName}"`);
+      await RenameRegion(oldName, newName);
+      console.log('Region rename successful');
+      
+      // Reload configuration to reflect the changes
+      await loadConfig();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to rename region';
+      setError(errorMessage);
+      console.error('Region rename error:', err);
+      
+      // Reload config anyway to ensure UI is in sync
+      await loadConfig();
+    }
+  };
+
   // Get sorted regions (alphabetically)
   const sortedRegions = Object.keys(config).sort();
   const hasInstallations = sortedRegions.length > 0;
@@ -169,6 +189,7 @@ function App() {
                   onEdit={handleEdit}
                   onDelete={handleDelete}
                   onReorder={handleReorder}
+                  onRenameRegion={handleRenameRegion}
                   launching={launching}
                 />
               ))}

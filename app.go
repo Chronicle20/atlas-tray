@@ -488,3 +488,53 @@ func (a *App) ReorderInstallationsInRegion(region string, fromIndex int, toIndex
 
 	return nil
 }
+
+// RenameRegion renames an existing region
+func (a *App) RenameRegion(oldName string, newName string) error {
+	if a.configManager == nil {
+		return fmt.Errorf("config manager not initialized")
+	}
+
+	log.Printf("Renaming region '%s' to '%s'", oldName, newName)
+
+	// Use UpdateConfigSafely to perform atomic renaming with rollback capability
+	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
+		_, exists := cfg[oldName]
+		if !exists {
+			return fmt.Errorf("region '%s' not found", oldName)
+		}
+
+		// Validate new name
+		if newName == "" {
+			return fmt.Errorf("new region name cannot be empty")
+		}
+
+		// Check if new name already exists (unless it's the same as the old name)
+		if oldName != newName {
+			if _, exists := cfg[newName]; exists {
+				return fmt.Errorf("region '%s' already exists", newName)
+			}
+		}
+
+		// If names are the same, no renaming needed
+		if oldName == newName {
+			return nil
+		}
+
+		// Use the existing RenameRegion method from Config model
+		cfg.RenameRegion(oldName, newName)
+
+		log.Printf("Successfully renamed region '%s' to '%s'", oldName, newName)
+		return nil
+	})
+
+	if err != nil {
+		log.Printf("Failed to rename region: %v", err)
+		return err
+	}
+
+	// Update the installation manager with the new configuration
+	a.UpdateInstallationManagerConfig()
+
+	return nil
+}

@@ -75,6 +75,63 @@ func TestRegionSorting(t *testing.T) {
 	}
 }
 
+func TestRenameRegion(t *testing.T) {
+	config := make(Config)
+
+	// Add some installations to the original region
+	installation1 := Installation{
+		Name: "v90",
+		Path: "C:\\Games\\MapleStory\\NA\\v90\\MapleStory.exe",
+	}
+	installation2 := Installation{
+		Name: "v97",
+		Path: "C:\\Games\\MapleStory\\NA\\v97\\MapleStory.exe",
+	}
+
+	config.AddInstallation("NA", installation1)
+	config.AddInstallation("NA", installation2)
+
+	// Verify original region exists
+	originalInstallations := config.GetInstallations("NA")
+	if len(originalInstallations) != 2 {
+		t.Fatalf("Expected 2 installations in original region, got %d", len(originalInstallations))
+	}
+
+	// Rename the region
+	config.RenameRegion("NA", "North America")
+
+	// Verify old region is gone
+	oldInstallations := config.GetInstallations("NA")
+	if len(oldInstallations) != 0 {
+		t.Errorf("Expected old region 'NA' to be empty after rename, got %d installations", len(oldInstallations))
+	}
+
+	// Verify new region has the installations
+	newInstallations := config.GetInstallations("North America")
+	if len(newInstallations) != 2 {
+		t.Errorf("Expected 2 installations in new region 'North America', got %d", len(newInstallations))
+	}
+
+	// Verify installation data is preserved
+	if newInstallations[0].Name != installation1.Name || newInstallations[1].Name != installation2.Name {
+		t.Error("Installation data was not preserved during region rename")
+	}
+
+	// Test renaming non-existent region (should do nothing)
+	config.RenameRegion("NonExistent", "NewName")
+	regions := config.GetRegions()
+	if len(regions) != 1 || regions[0] != "North America" {
+		t.Errorf("Renaming non-existent region should not affect config, got regions: %v", regions)
+	}
+
+	// Test renaming with empty name (should do nothing)
+	config.RenameRegion("North America", "")
+	finalInstallations := config.GetInstallations("North America")
+	if len(finalInstallations) != 2 {
+		t.Error("Renaming with empty name should not affect the region")
+	}
+}
+
 func TestJSONSerialization(t *testing.T) {
 	config := make(Config)
 
