@@ -23,7 +23,7 @@ func NewConfigManager() *ConfigManager {
 	}
 }
 
-// LoadSettings loads the settings.json file from %APPDATA%/MapleLauncher/settings.json
+// LoadSettings loads the settings.json file from %APPDATA%/MapleLauncher/settings.json with migration
 func (cm *ConfigManager) LoadSettings() error {
 	settingsPath, err := getSettingsPath()
 	if err != nil {
@@ -35,35 +35,31 @@ func (cm *ConfigManager) LoadSettings() error {
 		return fmt.Errorf("failed to create settings directory: %w", err)
 	}
 
-	// If settings file doesn't exist, create with defaults
-	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
-		// Set default config path
+	// Use migration manager to load and migrate settings
+	migrationManager := NewMigrationManager("", settingsPath) // Empty config path for now
+	
+	// Attempt to migrate settings
+	migratedSettings, err := migrationManager.MigrateSettings()
+	if err != nil {
+		return fmt.Errorf("settings migration failed: %w", err)
+	}
+
+	cm.settings = migratedSettings
+	
+	// Set default config path if empty
+	if cm.settings.ConfigPath == "" {
 		defaultConfigPath, err := getDefaultConfigPath()
 		if err != nil {
 			return fmt.Errorf("failed to get default config path: %w", err)
 		}
 		cm.settings.ConfigPath = defaultConfigPath
-		cm.configPath = defaultConfigPath
-
-		// Save default settings
-		return cm.SaveSettings()
-	}
-
-	// Load existing settings
-	data, err := os.ReadFile(settingsPath)
-	if err != nil {
-		return fmt.Errorf("failed to read settings file: %w", err)
-	}
-
-	if err := json.Unmarshal(data, cm.settings); err != nil {
-		return fmt.Errorf("failed to unmarshal settings: %w", err)
 	}
 
 	cm.configPath = cm.settings.ConfigPath
 	return nil
 }
 
-// SaveSettings saves the current settings to settings.json
+// SaveSettings saves the current settings to settings.json with versioning
 func (cm *ConfigManager) SaveSettings() error {
 	settingsPath, err := getSettingsPath()
 	if err != nil {
@@ -75,19 +71,17 @@ func (cm *ConfigManager) SaveSettings() error {
 		return fmt.Errorf("failed to create settings directory: %w", err)
 	}
 
-	data, err := json.MarshalIndent(cm.settings, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal settings: %w", err)
-	}
-
-	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write settings file: %w", err)
+	// Use migration manager to save versioned settings
+	migrationManager := NewMigrationManager(cm.configPath, settingsPath)
+	
+	if err := migrationManager.SaveVersionedSettings(*cm.settings); err != nil {
+		return fmt.Errorf("failed to save versioned settings: %w", err)
 	}
 
 	return nil
 }
 
-// LoadConfig loads the config.json file containing MapleStory installations with recovery
+// LoadConfig loads the config.json file containing MapleStory installations with migration and recovery
 func (cm *ConfigManager) LoadConfig() error {
 	if cm.configPath == "" {
 		return fmt.Errorf("config path not set, load settings first")
@@ -98,58 +92,54 @@ func (cm *ConfigManager) LoadConfig() error {
 		return fmt.Errorf("failed to create config directory: %w", err)
 	}
 
-	// If config file doesn't exist, create an empty one
-	if _, err := os.Stat(cm.configPath); os.IsNotExist(err) {
-		cm.config = make(Config)
-		return cm.SaveConfig()
-	}
-
-	// Load existing config with error recovery
-	data, err := os.ReadFile(cm.configPath)
+	// Use migration manager to load and migrate configuration
+	settingsPath, err := getSettingsPath()
 	if err != nil {
-		return fmt.Errorf("failed to read config file: %w", err)
+		return fmt.Errorf("failed to get settings path: %w", err)
 	}
 
-	// Validate file content before unmarshaling
-	if err := cm.validateConfigData(data); err != nil {
-		// Try to recover from backup
+	migrationManager := NewMigrationManager(cm.configPath, settingsPath)
+	
+	// Attempt to migrate configuration
+	migratedConfig, err := migrationManager.MigrateConfig()
+	if err != nil {
+		// If migration fails, try recovery from backup
 		if recoveryErr := cm.recoverFromBackup(); recoveryErr != nil {
-			return fmt.Errorf("config file is corrupted and recovery failed: %w (original error: %v)", recoveryErr, err)
+			return fmt.Errorf("config migration failed and recovery failed: %w (original error: %v)", recoveryErr, err)
 		}
-		// Load the recovered config
-		data, err = os.ReadFile(cm.configPath)
+		
+		// Retry migration after recovery
+		migratedConfig, err = migrationManager.MigrateConfig()
 		if err != nil {
-			return fmt.Errorf("failed to read recovered config file: %w", err)
+			return fmt.Errorf("config migration failed after recovery: %w", err)
 		}
 	}
 
-	var tempConfig Config
-	if err := json.Unmarshal(data, &tempConfig); err != nil {
-		// Try to recover from backup
-		if recoveryErr := cm.recoverFromBackup(); recoveryErr != nil {
-			return fmt.Errorf("failed to unmarshal config and recovery failed: %w (original error: %v)", recoveryErr, err)
-		}
-		// Try unmarshaling again after recovery
-		data, err = os.ReadFile(cm.configPath)
-		if err != nil {
-			return fmt.Errorf("failed to read recovered config file: %w", err)
-		}
-		if err := json.Unmarshal(data, &tempConfig); err != nil {
-			return fmt.Errorf("failed to unmarshal recovered config: %w", err)
-		}
-	}
-
-	cm.config = tempConfig
+	cm.config = *migratedConfig
 
 	// Validate the loaded configuration
 	if err := cm.validateConfig(); err != nil {
-		return fmt.Errorf("loaded configuration is invalid: %w", err)
+		// If validation fails, try recovery as last resort
+		if recoveryErr := cm.recoverFromBackup(); recoveryErr != nil {
+			return fmt.Errorf("loaded configuration is invalid and recovery failed: %w (original error: %v)", recoveryErr, err)
+		}
+		
+		// Retry migration and validation after recovery
+		migratedConfig, err = migrationManager.MigrateConfig()
+		if err != nil {
+			return fmt.Errorf("config migration failed after recovery: %w", err)
+		}
+		
+		cm.config = *migratedConfig
+		if err := cm.validateConfig(); err != nil {
+			return fmt.Errorf("configuration is still invalid after recovery: %w", err)
+		}
 	}
 
 	return nil
 }
 
-// SaveConfig saves the current configuration to config.json with atomic write
+// SaveConfig saves the current configuration to config.json with atomic write and versioning
 func (cm *ConfigManager) SaveConfig() error {
 	if cm.configPath == "" {
 		return fmt.Errorf("config path not set")
@@ -170,9 +160,17 @@ func (cm *ConfigManager) SaveConfig() error {
 		return fmt.Errorf("failed to create backup: %w", err)
 	}
 
-	// Perform atomic write
-	if err := cm.atomicWriteConfig(); err != nil {
-		return fmt.Errorf("failed to write config file: %w", err)
+	// Use migration manager to save versioned config
+	settingsPath, err := getSettingsPath()
+	if err != nil {
+		return fmt.Errorf("failed to get settings path: %w", err)
+	}
+
+	migrationManager := NewMigrationManager(cm.configPath, settingsPath)
+	
+	// Perform atomic versioned write
+	if err := cm.atomicWriteVersionedConfig(migrationManager); err != nil {
+		return fmt.Errorf("failed to write versioned config file: %w", err)
 	}
 
 	return nil
@@ -259,7 +257,7 @@ func (cm *ConfigManager) validateConfig() error {
 	return nil
 }
 
-// validateConfigData validates raw config file data
+// validateConfigData validates raw config file data (supports both versioned and legacy formats)
 func (cm *ConfigManager) validateConfigData(data []byte) error {
 	if len(data) == 0 {
 		return fmt.Errorf("config file is empty")
@@ -271,7 +269,26 @@ func (cm *ConfigManager) validateConfigData(data []byte) error {
 		return fmt.Errorf("invalid JSON format: %w", err)
 	}
 
-	// Check if it's a valid config structure
+	// Try to parse as versioned config first
+	var wrapper ConfigWrapper
+	if err := json.Unmarshal(data, &wrapper); err == nil {
+		// Check if this is actually a legacy config that parsed as a wrapper
+		if wrapper.Version == 0 && wrapper.Data == nil {
+			// This is a legacy config, validate as such
+			var tempConfig Config
+			if err := json.Unmarshal(data, &tempConfig); err != nil {
+				return fmt.Errorf("invalid legacy config structure: %w", err)
+			}
+		} else {
+			// This is a versioned config, validate version
+			if err := ValidateConfigVersion(wrapper.Version); err != nil {
+				return fmt.Errorf("invalid config version: %w", err)
+			}
+		}
+		return nil
+	}
+
+	// If it doesn't parse as versioned config, try as legacy
 	var tempConfig Config
 	if err := json.Unmarshal(data, &tempConfig); err != nil {
 		return fmt.Errorf("invalid config structure: %w", err)
@@ -326,6 +343,54 @@ func (cm *ConfigManager) atomicWriteConfig() error {
 	if err := os.Rename(tempPath, cm.configPath); err != nil {
 		os.Remove(tempPath) // Clean up temp file
 		return fmt.Errorf("failed to move temporary file to final location: %w", err)
+	}
+
+	return nil
+}
+
+// atomicWriteVersionedConfig performs an atomic write of the versioned configuration
+func (cm *ConfigManager) atomicWriteVersionedConfig(migrationManager *MigrationManager) error {
+	// Write to temporary file first using migration manager
+	tempPath := cm.configPath + ".tmp"
+	
+	// Create temporary migration manager for temp file
+	tempMigrationManager := NewMigrationManager(tempPath, migrationManager.settingsPath)
+	
+	if err := tempMigrationManager.SaveVersionedConfig(cm.config); err != nil {
+		return fmt.Errorf("failed to write versioned temporary file: %w", err)
+	}
+
+	// Verify the temporary file can be read back and migrated correctly
+	if err := cm.validateVersionedTempFile(tempPath); err != nil {
+		os.Remove(tempPath) // Clean up failed temp file
+		return fmt.Errorf("versioned temporary file validation failed: %w", err)
+	}
+
+	// Atomic move: replace original with temp file
+	if err := os.Rename(tempPath, cm.configPath); err != nil {
+		os.Remove(tempPath) // Clean up temp file
+		return fmt.Errorf("failed to move temporary file to final location: %w", err)
+	}
+
+	return nil
+}
+
+// validateVersionedTempFile validates that a versioned temporary file can be read and parsed correctly
+func (cm *ConfigManager) validateVersionedTempFile(tempPath string) error {
+	data, err := os.ReadFile(tempPath)
+	if err != nil {
+		return fmt.Errorf("failed to read temporary file: %w", err)
+	}
+
+	// Try to parse as versioned config
+	var wrapper ConfigWrapper
+	if err := json.Unmarshal(data, &wrapper); err != nil {
+		return fmt.Errorf("temporary file contains invalid versioned JSON: %w", err)
+	}
+
+	// Validate version
+	if err := ValidateConfigVersion(wrapper.Version); err != nil {
+		return fmt.Errorf("temporary file contains invalid version: %w", err)
 	}
 
 	return nil

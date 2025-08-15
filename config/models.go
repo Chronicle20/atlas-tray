@@ -1,11 +1,23 @@
 package config
 
+// Current configuration schema version
+const (
+	CurrentConfigVersion    = 1
+	CurrentSettingsVersion  = 1
+)
+
 // Installation represents a single MapleStory installation entry
 type Installation struct {
 	Name string `json:"name"` // User-defined name (e.g., "v90", "v97", "1.2.347")
 	Path string `json:"path"` // Full path to the executable
 	Icon string `json:"icon,omitempty"` // Optional custom icon path (PNG file)
 	Args string `json:"args,omitempty"` // Optional command-line arguments
+}
+
+// ConfigWrapper wraps the configuration with version information for migration support
+type ConfigWrapper struct {
+	Version int                        `json:"version"`
+	Data    map[string][]Installation  `json:"data"`
 }
 
 // Config represents the main configuration structure for MapleStory installations
@@ -18,6 +30,12 @@ type WindowState struct {
 	Y      int `json:"y"`      // Window Y position
 	Width  int `json:"width"`  // Window width
 	Height int `json:"height"` // Window height
+}
+
+// SettingsWrapper wraps the settings with version information for migration support
+type SettingsWrapper struct {
+	Version int      `json:"version"`
+	Data    Settings `json:"data"`
 }
 
 // Settings represents the application settings stored in settings.json

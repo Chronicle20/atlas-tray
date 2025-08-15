@@ -382,15 +382,23 @@ func TestConfigManager_RepairConfig(t *testing.T) {
 		t.Error("Expected empty config after repair")
 	}
 
-	// Verify file exists and is valid JSON
+	// Verify file exists and is valid versioned JSON
 	data, err := os.ReadFile(cm.configPath)
 	if err != nil {
 		t.Fatalf("Failed to read repaired config: %v", err)
 	}
 
-	var testConfig Config
-	if err := json.Unmarshal(data, &testConfig); err != nil {
-		t.Fatalf("Repaired config is not valid JSON: %v", err)
+	var wrapper ConfigWrapper
+	if err := json.Unmarshal(data, &wrapper); err != nil {
+		t.Fatalf("Repaired config is not valid versioned JSON: %v", err)
+	}
+	
+	// Verify it's the correct version and empty
+	if wrapper.Version != CurrentConfigVersion {
+		t.Errorf("Expected version %d, got %d", CurrentConfigVersion, wrapper.Version)
+	}
+	if len(wrapper.Data) != 0 {
+		t.Error("Expected empty config data after repair")
 	}
 }
 
