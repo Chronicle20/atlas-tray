@@ -10,9 +10,10 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { FolderOpen, Upload, X } from "lucide-react"
+import { FolderOpen, Upload, X, AlertCircle } from "lucide-react"
 import { UpdateInstallation, UploadCustomIcon, DeleteCustomIcon, OpenFilePickerDialog } from '../../bindings/changeme/app'
 import { Installation } from '../../bindings/changeme/config/models'
+import { useValidation, ValidationError } from '@/lib/validation'
 
 interface EditEntryDialogProps {
   open: boolean
@@ -23,6 +24,7 @@ interface EditEntryDialogProps {
   region: string
   installationIndex: number
   installation: Installation | null
+  installations?: { [region: string]: Installation[] }
 }
 
 export function EditEntryDialog({ 
@@ -33,7 +35,8 @@ export function EditEntryDialog({
   existingRegions, 
   region, 
   installationIndex, 
-  installation 
+  installation,
+  installations
 }: EditEntryDialogProps) {
   const [formData, setFormData] = useState({
     region: '',
@@ -45,7 +48,10 @@ export function EditEntryDialog({
   const [loading, setLoading] = useState(false)
   const [customIconFile, setCustomIconFile] = useState<File | null>(null)
   const [originalIconPath, setOriginalIconPath] = useState('')
+  const [validationErrors, setValidationErrors] = useState<{[key: string]: ValidationError}>({})
+  const [touched, setTouched] = useState<{[key: string]: boolean}>({})
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const validation = useValidation()
 
   // Update form data when installation changes
   useEffect(() => {
@@ -59,14 +65,94 @@ export function EditEntryDialog({
       })
       setOriginalIconPath(installation.icon || '')
       setCustomIconFile(null)
+      setValidationErrors({})
+      setTouched({})
     }
   }, [installation, region])
+  
+  // Validate all fields and update errors
+  const validateForm = () => {
+    const errors: {[key: string]: ValidationError} = {}
+    
+    // Get existing installation names for the selected region (excluding current installation)
+    const existingNames = installations?.[formData.region.trim()]?.map((inst, idx) => 
+      idx !== installationIndex ? inst.name : null
+    ).filter(name => name !== null) as string[] || []
+    
+    // Validate all fields
+    const regionErrors = validation.validateRegionName(formData.region)
+    if (regionErrors.length > 0) errors.region = regionErrors[0]
+    
+    const nameErrors = validation.validateInstallationName(formData.name)
+    if (nameErrors.length > 0) errors.name = nameErrors[0]
+    
+    const pathErrors = validation.validateExecutablePath(formData.path)
+    if (pathErrors.length > 0) errors.path = pathErrors[0]
+    
+    if (formData.args.trim()) {
+      const argsErrors = validation.validateArguments(formData.args)
+      if (argsErrors.length > 0) errors.args = argsErrors[0]
+    }
+    
+    // Check for duplicate names (excluding current installation)
+    if (existingNames.length > 0 && formData.name.trim()) {
+      const trimmedName = formData.name.trim().toLowerCase()
+      if (existingNames.some(name => name.trim().toLowerCase() === trimmedName)) {
+        errors.name = {
+          field: 'name',
+          value: formData.name,
+          message: 'Installation name already exists in this region',
+          code: 'DUPLICATE_NAME'
+        }
+      }
+    }
+    
+    // Validate custom icon if provided
+    if (customIconFile) {
+      const iconErrors = validation.validateCustomIconFile(customIconFile)
+      if (iconErrors.length > 0) errors.icon = iconErrors[0]
+    }
+    
+    setValidationErrors(errors)
+    return Object.keys(errors).length === 0
+  }
+  
+  // Update validation when form data changes
+  useEffect(() => {
+    if (Object.keys(touched).length > 0) {
+      validateForm()
+    }
+  }, [formData, customIconFile, installations])
+  
+  const handleFieldChange = (field: string, value: string) => {
+    setFormData(prev => ({ ...prev, [field]: field === 'name' ? validation.sanitizeInstallationName(value) : value }))
+    setTouched(prev => ({ ...prev, [field]: true }))
+  }
+  
+  const handleFieldBlur = (field: string) => {
+    setTouched(prev => ({ ...prev, [field]: true }))
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!formData.region.trim() || !formData.name.trim() || !formData.path.trim()) {
-      onError('Please fill in all required fields')
+    // Mark all fields as touched
+    setTouched({
+      region: true,
+      name: true,
+      path: true,
+      args: true,
+      icon: true
+    })
+    
+    // Validate form
+    if (!validateForm()) {
+      const firstError = Object.values(validationErrors)[0]
+      if (firstError) {
+        onError(firstError.message)
+      } else {
+        onError('Please fix the validation errors before submitting')
+      }
       return
     }
 
@@ -111,10 +197,10 @@ export function EditEntryDialog({
       }
 
       const updatedInstallation: Installation = {
-        name: formData.name.trim(),
-        path: formData.path.trim(),
+        name: validation.sanitizeInstallationName(formData.name),
+        path: validation.sanitizePath(formData.path),
         icon: iconPath,
-        args: formData.args.trim() || undefined
+        args: formData.args.trim() ? validation.sanitizeArguments(formData.args) : undefined
       }
 
       // If region changed, we need to handle this specially
@@ -145,18 +231,16 @@ export function EditEntryDialog({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      if (file.type !== 'image/png') {
-        onError('Please select a PNG image file')
-        return
-      }
-      
-      if (file.size > 2 * 1024 * 1024) { // 2MB limit
-        onError('File size must be less than 2MB')
+      // Validate the file
+      const iconErrors = validation.validateCustomIconFile(file)
+      if (iconErrors.length > 0) {
+        onError(iconErrors[0].message)
         return
       }
       
       setCustomIconFile(file)
       setFormData(prev => ({ ...prev, customIcon: file.name }))
+      setTouched(prev => ({ ...prev, icon: true }))
     }
   }
 
@@ -174,6 +258,17 @@ export function EditEntryDialog({
   const removeCustomIcon = () => {
     setCustomIconFile(null)
     setFormData(prev => ({ ...prev, customIcon: '' }))
+    setTouched(prev => ({ ...prev, icon: true }))
+  }
+  
+  // Helper function to check if form is valid for submit button
+  const isFormValid = () => {
+    return formData.region.trim() && formData.name.trim() && formData.path.trim() && Object.keys(validationErrors).length === 0
+  }
+  
+  // Helper function to get field error message
+  const getFieldError = (field: string) => {
+    return touched[field] && validationErrors[field] ? validationErrors[field].message : ''
   }
 
   if (!installation) {
@@ -197,7 +292,9 @@ export function EditEntryDialog({
               id="region"
               placeholder="Enter region (e.g., GMS, KMS, JMS)"
               value={formData.region}
-              onChange={(e) => setFormData(prev => ({ ...prev, region: e.target.value }))}
+              onChange={(e) => handleFieldChange('region', e.target.value)}
+              onBlur={() => handleFieldBlur('region')}
+              className={getFieldError('region') ? 'border-destructive' : ''}
               list="existing-regions"
               disabled // For now, disable region changes
             />
@@ -209,6 +306,12 @@ export function EditEntryDialog({
             <p className="text-xs text-muted-foreground">
               Region changes are not currently supported
             </p>
+            {getFieldError('region') && (
+              <div className="flex items-center gap-1 text-sm text-destructive">
+                <AlertCircle className="w-4 h-4" />
+                <span>{getFieldError('region')}</span>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -217,8 +320,17 @@ export function EditEntryDialog({
               id="name"
               placeholder="Enter installation name (e.g., v97, 1.2.347)"
               value={formData.name}
-              onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+              onChange={(e) => handleFieldChange('name', e.target.value)}
+              onBlur={() => handleFieldBlur('name')}
+              className={getFieldError('name') ? 'border-destructive' : ''}
+              maxLength={100}
             />
+            {getFieldError('name') && (
+              <div className="flex items-center gap-1 text-sm text-destructive">
+                <AlertCircle className="w-4 h-4" />
+                <span>{getFieldError('name')}</span>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -228,12 +340,21 @@ export function EditEntryDialog({
                 id="path"
                 placeholder="Path to MapleStory.exe"
                 value={formData.path}
-                onChange={(e) => setFormData(prev => ({ ...prev, path: e.target.value }))}
+                onChange={(e) => handleFieldChange('path', e.target.value)}
+                onBlur={() => handleFieldBlur('path')}
+                className={getFieldError('path') ? 'border-destructive' : ''}
+                maxLength={260}
               />
               <Button type="button" variant="outline" onClick={handlePathSelect}>
                 <FolderOpen className="w-4 h-4" />
               </Button>
             </div>
+            {getFieldError('path') && (
+              <div className="flex items-center gap-1 text-sm text-destructive">
+                <AlertCircle className="w-4 h-4" />
+                <span>{getFieldError('path')}</span>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -242,8 +363,17 @@ export function EditEntryDialog({
               id="args"
               placeholder="e.g., -windowed -resolution 1024x768"
               value={formData.args}
-              onChange={(e) => setFormData(prev => ({ ...prev, args: e.target.value }))}
+              onChange={(e) => handleFieldChange('args', e.target.value)}
+              onBlur={() => handleFieldBlur('args')}
+              className={getFieldError('args') ? 'border-destructive' : ''}
+              maxLength={1000}
             />
+            {getFieldError('args') && (
+              <div className="flex items-center gap-1 text-sm text-destructive">
+                <AlertCircle className="w-4 h-4" />
+                <span>{getFieldError('args')}</span>
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -290,10 +420,16 @@ export function EditEntryDialog({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/png"
+              accept="image/png,image/jpeg,image/jpg,image/gif,image/bmp"
               onChange={handleFileChange}
               style={{ display: 'none' }}
             />
+            {getFieldError('icon') && (
+              <div className="flex items-center gap-1 text-sm text-destructive">
+                <AlertCircle className="w-4 h-4" />
+                <span>{getFieldError('icon')}</span>
+              </div>
+            )}
           </div>
         </form>
 
@@ -308,7 +444,7 @@ export function EditEntryDialog({
           </Button>
           <Button 
             onClick={handleSubmit}
-            disabled={loading || !formData.region.trim() || !formData.name.trim() || !formData.path.trim()}
+            disabled={loading || !isFormValid()}
           >
             {loading ? 'Updating...' : 'Update Installation'}
           </Button>

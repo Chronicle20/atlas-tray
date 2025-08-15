@@ -10,7 +10,8 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { AlertTriangle, Edit3 } from "lucide-react"
+import { AlertTriangle, Edit3, AlertCircle } from "lucide-react"
+import { useValidation } from '@/lib/validation'
 
 interface RenameRegionDialogProps {
   open: boolean
@@ -29,6 +30,7 @@ export function RenameRegionDialog({
 }: RenameRegionDialogProps) {
   const [newName, setNewName] = useState(regionName)
   const [error, setError] = useState<string>('')
+  const validation = useValidation()
 
   // Reset state when dialog opens/closes
   const handleOpenChange = (isOpen: boolean) => {
@@ -43,37 +45,42 @@ export function RenameRegionDialog({
   }
 
   const validateName = (name: string): string => {
-    const trimmedName = name.trim()
+    const sanitizedName = validation.sanitizeRegionName(name)
     
-    if (!trimmedName) {
-      return 'Region name cannot be empty'
+    // Use backend validation logic
+    const validationErrors = validation.validateRegionName(sanitizedName)
+    if (validationErrors.length > 0) {
+      return validationErrors[0].message
     }
     
-    if (trimmedName === regionName) {
+    if (sanitizedName === regionName) {
       return 'New name must be different from current name'
     }
     
-    if (existingRegions.includes(trimmedName)) {
-      return `Region "${trimmedName}" already exists`
+    // Check for case-insensitive duplicates in existing regions
+    const lowerSanitized = sanitizedName.toLowerCase()
+    if (existingRegions.some(region => region.toLowerCase() === lowerSanitized)) {
+      return `Region "${sanitizedName}" already exists`
     }
     
     return ''
   }
 
   const handleConfirm = () => {
-    const trimmedName = newName.trim()
-    const validationError = validateName(trimmedName)
+    const sanitizedName = validation.sanitizeRegionName(newName)
+    const validationError = validateName(sanitizedName)
     
     if (validationError) {
       setError(validationError)
       return
     }
     
-    onConfirm(regionName, trimmedName)
+    onConfirm(regionName, sanitizedName)
     handleOpenChange(false)
   }
 
   const handleInputChange = (value: string) => {
+    // Apply sanitization as user types for better UX
     setNewName(value)
     // Clear error when user starts typing
     if (error) {
@@ -91,7 +98,7 @@ export function RenameRegionDialog({
     }
   }
 
-  const isValid = !validateName(newName.trim())
+  const isValid = !validateName(validation.sanitizeRegionName(newName))
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -116,10 +123,14 @@ export function RenameRegionDialog({
               onKeyDown={handleKeyPress}
               placeholder="Enter region name"
               className={error ? 'border-destructive' : ''}
+              maxLength={50}
               autoFocus
             />
             {error && (
-              <p className="text-sm text-destructive">{error}</p>
+              <div className="flex items-center gap-1 text-sm text-destructive">
+                <AlertCircle className="w-4 h-4" />
+                <span>{error}</span>
+              </div>
             )}
           </div>
           

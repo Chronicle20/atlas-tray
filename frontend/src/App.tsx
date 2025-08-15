@@ -369,6 +369,7 @@ function App() {
         onSuccess={() => handleDialogSuccess('add')}
         onError={handleDialogError}
         existingRegions={sortedRegions}
+        installations={config}
       />
 
       <EditEntryDialog
@@ -380,6 +381,7 @@ function App() {
         region={editDialogData?.region || ''}
         installationIndex={editDialogData?.installationIndex || 0}
         installation={editDialogData?.installation || null}
+        installations={config}
       />
 
       <DeleteEntryDialog
