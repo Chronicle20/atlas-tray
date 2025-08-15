@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Edit3 } from 'lucide-react';
-import { Installation } from '../../bindings/changeme/config/models';
+import { Installation } from '../../bindings/github.com/Chronicle20/atlas-tray/config/models';
 import { InstallationItem } from './InstallationItem';
 import { RenameRegionDialog } from './RenameRegionDialog';
 import {

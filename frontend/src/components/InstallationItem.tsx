@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Play, Edit3, Trash2, Settings, GripVertical } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Installation } from '../../bindings/changeme/config/models';
+import { Installation } from '../../bindings/github.com/Chronicle20/atlas-tray/config/models';
 import {
   useSortable
 } from '@dnd-kit/sortable';

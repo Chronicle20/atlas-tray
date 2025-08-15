@@ -9,8 +9,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { AlertTriangle } from "lucide-react"
-import { DeleteInstallation, DeleteCustomIcon } from '../../bindings/changeme/app'
-import { Installation } from '../../bindings/changeme/config/models'
+import { DeleteInstallation, DeleteCustomIcon } from '../../bindings/github.com/Chronicle20/atlas-tray/app'
+import { Installation } from '../../bindings/github.com/Chronicle20/atlas-tray/config/models'
 
 interface DeleteEntryDialogProps {
   open: boolean

@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
 import { Events, Window } from "@wailsio/runtime";
 import { Plus, RefreshCw } from "lucide-react";
-import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState, UpdateWindowVisibility } from '../bindings/changeme/app';
-import { Config, Installation } from '../bindings/changeme/config/models';
+import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState, UpdateWindowVisibility } from '../bindings/github.com/Chronicle20/atlas-tray/app';
+import { Config, Installation } from '../bindings/github.com/Chronicle20/atlas-tray/config/models';
 import { RegionSection } from './components/RegionSection';
 import { AddEntryDialog } from './components/AddEntryDialog';
 import { EditEntryDialog } from './components/EditEntryDialog';
