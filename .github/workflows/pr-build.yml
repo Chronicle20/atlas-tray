@@ -88,14 +88,23 @@ jobs:
         cache: 'npm'
         cache-dependency-path: frontend/package-lock.json
         
+    - name: Download Go modules
+      run: go mod download
+      
     - name: Install frontend dependencies
       working-directory: frontend
       run: npm ci
       
+    - name: Build frontend for linting
+      working-directory: frontend
+      run: npm run build
+      
     - name: Run golangci-lint
       uses: golangci/golangci-lint-action@v6
       with:
-        version: latest
+        version: v1.62.2
+        args: --timeout=10m
+        skip-cache: true
         
     - name: Validate frontend code
       working-directory: frontend
