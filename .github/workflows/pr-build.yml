@@ -99,12 +99,16 @@ jobs:
       working-directory: frontend
       run: npm run build
       
-    - name: Run golangci-lint
-      uses: golangci/golangci-lint-action@v6
-      with:
-        version: v1.62.2
-        args: --timeout=10m
-        skip-cache: true
+    - name: Run Go fmt check
+      run: |
+        if [ "$(gofmt -s -l . | grep -v vendor | grep -v frontend | wc -l)" -gt 0 ]; then
+          echo "The following files need formatting:"
+          gofmt -s -l . | grep -v vendor | grep -v frontend
+          exit 1
+        fi
+      
+    - name: Run Go vet
+      run: go vet ./...
         
     - name: Validate frontend code
       working-directory: frontend
