@@ -38,14 +38,16 @@ frontend/node_modules/
 # npm/yarn lock files (keep package-lock.json for consistency)
 # yarn.lock
 
-# Frontend build artifacts  
-frontend/dist/
+# Frontend build artifacts (keep structure but ignore contents)
+frontend/dist/*
+!frontend/dist/.gitkeep
 frontend/build/
 
 # Wails build artifacts
 bin/
 build/bin/
 app.syso
+changeme
 
 # Wails development files
 .task/
