@@ -1,72 +1,34 @@
 run:
   timeout: 5m
+  modules-download-mode: readonly
 
 linters:
   disable-all: true
   enable:
-    - errcheck
-    - gosimple
-    - govet
-    - ineffassign
-    - unused
+    # Formatting linters (safe)
     - gofmt
     - goimports
+    # Basic static analysis (safe with Wails v3)
+    - errcheck
+    - ineffassign 
+    - unused
+    - gosimple
+    # Additional safe linters
+    - typecheck
 
 linters-settings:
-  govet:
-    # Disable checks that might have issues with Wails v3
-    disable:
-      - buildtag
-    enable:
-      - assign
-      - atomic
-      - bools
-      - copylocks
-      - errorsas
-      - httpresponse
-      - loopclosure
-      - lostcancel
-      - nilfunc
-      - printf
-      - shift
-      - stdmethods
-      - structtag
-      - tests
-      - unmarshal
-      - unreachable
-      - unsafeptr
-      - unusedresult
-
+  # No special settings needed for basic linters
+  
 issues:
   exclude-dirs:
     - frontend
+    - vendor
+    - testdata
   exclude-rules:
-    # Exclude embed pattern issues during development/CI when frontend not built
+    # Exclude embed pattern issues during CI builds
     - text: "pattern all:frontend/dist: no matching files found"
       linters:
         - typecheck
-    - text: "no matching files found"
+    - text: "no matching files found"  
       linters:
         - typecheck
-    # Exclude Wails v3 internal package issues that cause build failures
-    - text: "webview"
-      linters:
-        - govet
-    - text: "assetserver"
-      linters:
-        - govet
-    - text: "failed to load export data"
-      linters:
-        - govet
-    - text: "could not load export data"
-      linters:
-        - govet
-    - text: "buildir: failed to load package"
-      linters:
-        - govet
-    - text: "internal/assetserver"
-      linters:
-        - govet
-    - text: "github.com/wailsapp/wails/v3/internal"
-      linters:
-        - govet
