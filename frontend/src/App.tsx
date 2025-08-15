@@ -227,6 +227,7 @@ function App() {
                   onDelete={handleDelete}
                   onReorder={handleReorder}
                   onRenameRegion={handleRenameRegion}
+                  existingRegions={sortedRegions}
                   launching={launching}
                 />
               ))}
