@@ -51,6 +51,7 @@ bin/
 build/bin/
 app.syso
 changeme
+atlas-tray
 
 # Wails development files
 .task/
