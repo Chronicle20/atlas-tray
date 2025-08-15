@@ -539,7 +539,7 @@ func (a *App) RenameRegion(oldName string, newName string) error {
 	validator := validation.NewInstallationValidator()
 	result := validation.NewValidationResult()
 	validator.ValidateRegionName(sanitizedNewName, result)
-	
+
 	if result.HasErrors() {
 		firstError := result.GetFirstError()
 		if firstError != nil {
@@ -780,7 +780,7 @@ func (a *App) GetValidationErrors(region string, installation config.Installatio
 // SanitizeInstallationInput sanitizes installation input and returns the cleaned data
 func (a *App) SanitizeInstallationInput(region string, installation config.Installation) (string, config.Installation) {
 	sanitizer := validation.NewInputSanitizer()
-	
+
 	sanitizedInstallation := config.Installation{
 		Name: sanitizer.SanitizeInstallationName(installation.Name),
 		Path: sanitizer.SanitizePath(installation.Path),
@@ -788,23 +788,23 @@ func (a *App) SanitizeInstallationInput(region string, installation config.Insta
 		Args: sanitizer.SanitizeArguments(installation.Args),
 	}
 	sanitizedRegion := sanitizer.SanitizeRegionName(region)
-	
+
 	return sanitizedRegion, sanitizedInstallation
 }
 
 // ValidateCustomIconData validates base64 custom icon data for frontend
 func (a *App) ValidateCustomIconData(base64Data string) *validation.ValidationResult {
 	result := validation.NewValidationResult()
-	
+
 	if base64Data == "" {
 		return result // Empty is valid
 	}
-	
+
 	// Validate the custom icon
 	if err := a.ValidateCustomIcon(base64Data); err != nil {
 		result.AddError("icon", "", err.Error(), "INVALID_CUSTOM_ICON")
 	}
-	
+
 	return result
 }
 
@@ -815,7 +815,7 @@ func (a *App) OpenFilePickerDialog() (string, error) {
 	// Create file dialog with appropriate filters for executable files
 	dialog := application.OpenFileDialog()
 	dialog.SetTitle("Select MapleStory Executable")
-	
+
 	// Add filters for executable files
 	dialog.AddFilter("Executable Files (*.exe)", "*.exe")
 	dialog.AddFilter("All Files (*.*)", "*.*")

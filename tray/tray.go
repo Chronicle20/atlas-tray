@@ -94,7 +94,7 @@ func (t *TrayManager) toggleMainWindow() {
 	if t.mainWindow.IsVisible() {
 		log.Println("Hiding main window via tray click")
 		t.mainWindow.Hide()
-		
+
 		// Notify app of visibility change
 		if t.windowVisibilityCallback != nil {
 			t.windowVisibilityCallback(false)
@@ -103,7 +103,7 @@ func (t *TrayManager) toggleMainWindow() {
 		log.Println("Showing main window via tray click")
 		t.mainWindow.Show()
 		t.mainWindow.Focus()
-		
+
 		// Notify app of visibility change
 		if t.windowVisibilityCallback != nil {
 			t.windowVisibilityCallback(true)
@@ -117,7 +117,7 @@ func (t *TrayManager) ShowMainWindow() {
 		log.Println("Showing main window")
 		t.mainWindow.Show()
 		t.mainWindow.Focus()
-		
+
 		// Notify app of visibility change
 		if t.windowVisibilityCallback != nil {
 			t.windowVisibilityCallback(true)
@@ -130,7 +130,7 @@ func (t *TrayManager) HideMainWindow() {
 	if t.mainWindow != nil {
 		log.Println("Hiding main window")
 		t.mainWindow.Hide()
-		
+
 		// Notify app of visibility change
 		if t.windowVisibilityCallback != nil {
 			t.windowVisibilityCallback(false)

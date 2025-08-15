@@ -126,8 +126,8 @@ func TestWindowVisibilityMethods(t *testing.T) {
 	// because it would try to access uninitialized fields, causing a panic.
 	// The actual functionality is tested in integration tests and works correctly.
 	// Here we just test that the method exists and is callable.
-	
+
 	// Test public methods exist
-	_ = trayManager.IsWindowVisible // Function exists
+	_ = trayManager.IsWindowVisible  // Function exists
 	_ = trayManager.ToggleMainWindow // Function exists
 }

@@ -91,7 +91,7 @@ func TestInstallationValidator_ValidateExecutablePath(t *testing.T) {
 
 	// Create a temporary directory and files for testing
 	tempDir := t.TempDir()
-	
+
 	// Create a valid executable file
 	validExePath := filepath.Join(tempDir, "maplestory.exe")
 	validExeFile, err := os.Create(validExePath)

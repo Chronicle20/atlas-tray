@@ -83,14 +83,14 @@ func main() {
 
 	// Connect tray manager to the app service for proper integration
 	appService.SetTrayManager(trayManager)
-	
+
 	// Set up window visibility callback to track state changes
 	trayManager.SetWindowVisibilityCallback(func(visible bool) {
 		if err := appService.UpdateWindowVisibility(visible); err != nil {
 			log.Printf("Warning: Failed to save window visibility state: %v", err)
 		}
 	})
-	
+
 	log.Println("Tray manager connected to app service with visibility tracking")
 
 	// Run the application. This blocks until the application has been exited.
