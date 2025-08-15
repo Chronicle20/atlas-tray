@@ -5,13 +5,13 @@ version: '3'
 
 # This information is used to generate the build assets.
 info:
-  companyName: "My Company" # The name of the company
-  productName: "My Product" # The name of the application
-  productIdentifier: "com.mycompany.myproduct" # The unique product identifier
-  description: "A program that does X" # The application description
-  copyright: "(c) 2025, My Company" # Copyright text
-  comments: "Some Product Comments" # Comments
-  version: "0.0.1" # The application version
+  companyName: "Chronicle20" # The name of the company
+  productName: "MapleStory Launcher" # The name of the application
+  productIdentifier: "com.chronicle20.atlas-tray" # The unique product identifier
+  description: "A desktop application for managing multiple MapleStory installations through a unified tray interface" # The application description
+  copyright: "(c) 2025, Chronicle20" # Copyright text
+  comments: "MapleStory Launcher - Region-segmented game installation manager" # Comments
+  version: "0.1.0" # The application version
 
 # Dev mode configuration
 dev_mode:

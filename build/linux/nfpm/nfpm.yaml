@@ -10,7 +10,7 @@ version: "0.1.0"
 section: "default"
 priority: "extra"
 maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "Desktop application for managing multiple MapleStory installations"
+description: "A desktop application for managing multiple MapleStory installations through a unified tray interface"
 vendor: "Chronicle20"
 homepage: "https://wails.io"
 license: "MIT"
