@@ -72,13 +72,26 @@ func main() {
 		// Continue without tray - show window as fallback
 		mainWindow.Show()
 	} else {
-		// Window will be hidden initially and managed by tray
-		log.Println("System tray initialized successfully - window hidden by default")
+		// Restore window visibility based on saved state
+		if windowState.Visible {
+			log.Println("Restoring window to visible state from previous session")
+			mainWindow.Show()
+		} else {
+			log.Println("System tray initialized successfully - window hidden per saved state")
+		}
 	}
 
 	// Connect tray manager to the app service for proper integration
 	appService.SetTrayManager(trayManager)
-	log.Println("Tray manager connected to app service")
+	
+	// Set up window visibility callback to track state changes
+	trayManager.SetWindowVisibilityCallback(func(visible bool) {
+		if err := appService.UpdateWindowVisibility(visible); err != nil {
+			log.Printf("Warning: Failed to save window visibility state: %v", err)
+		}
+	})
+	
+	log.Println("Tray manager connected to app service with visibility tracking")
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()

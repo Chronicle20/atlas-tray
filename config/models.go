@@ -24,12 +24,13 @@ type ConfigWrapper struct {
 // It maps regions to their respective installations
 type Config map[string][]Installation
 
-// WindowState represents the saved window position and size
+// WindowState represents the saved window position, size, and visibility
 type WindowState struct {
-	X      int `json:"x"`      // Window X position
-	Y      int `json:"y"`      // Window Y position
-	Width  int `json:"width"`  // Window width
-	Height int `json:"height"` // Window height
+	X       int  `json:"x"`       // Window X position
+	Y       int  `json:"y"`       // Window Y position
+	Width   int  `json:"width"`   // Window width
+	Height  int  `json:"height"`  // Window height
+	Visible bool `json:"visible"` // Window visibility state
 }
 
 // SettingsWrapper wraps the settings with version information for migration support
@@ -50,10 +51,11 @@ func DefaultSettings() *Settings {
 	return &Settings{
 		ConfigPath: "", // Will be set to %APPDATA%/MapleLauncher/config.json at runtime
 		Window: WindowState{
-			X:      100,
-			Y:      100,
-			Width:  800,
-			Height: 600,
+			X:       100,
+			Y:       100,
+			Width:   800,
+			Height:  600,
+			Visible: false, // Default to hidden since app starts in tray
 		},
 		MinimizeToTrayOnClose: true,
 	}

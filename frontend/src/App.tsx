@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
 import { Events, Window } from "@wailsio/runtime";
 import { Plus, RefreshCw } from "lucide-react";
-import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState } from '../bindings/changeme/app';
+import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState, UpdateWindowVisibility } from '../bindings/changeme/app';
 import { Config, Installation } from '../bindings/changeme/config/models';
 import { RegionSection } from './components/RegionSection';
 import { AddEntryDialog } from './components/AddEntryDialog';
@@ -43,6 +43,32 @@ function App() {
     });
 
     return unregister;
+  }, []);
+
+  useEffect(() => {
+    // Handle window visibility changes to track window state
+    const unregisterShow = Events.On("common:WindowDidShow", async () => {
+      try {
+        console.log('Window shown - updating visibility state');
+        await UpdateWindowVisibility(true);
+      } catch (error) {
+        console.error('Error updating window visibility state (show):', error);
+      }
+    });
+
+    const unregisterHide = Events.On("common:WindowDidHide", async () => {
+      try {
+        console.log('Window hidden - updating visibility state');
+        await UpdateWindowVisibility(false);
+      } catch (error) {
+        console.error('Error updating window visibility state (hide):', error);
+      }
+    });
+
+    return () => {
+      unregisterShow();
+      unregisterHide();
+    };
   }, []);
 
   useEffect(() => {

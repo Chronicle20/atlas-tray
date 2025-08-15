@@ -144,6 +144,16 @@ func (a *App) UpdateWindowState(x, y, width, height int) error {
 	return a.settingsManager.UpdateWindowState(x, y, width, height)
 }
 
+// UpdateWindowVisibility saves the current window visibility state to settings
+func (a *App) UpdateWindowVisibility(visible bool) error {
+	if a.settingsManager == nil {
+		return nil // Gracefully handle case where settings manager isn't initialized
+	}
+
+	log.Printf("Updating window visibility: %t", visible)
+	return a.settingsManager.UpdateWindowVisibility(visible)
+}
+
 // SetMinimizeToTrayOnClose updates the minimize to tray setting
 func (a *App) SetMinimizeToTrayOnClose(minimize bool) error {
 	if a.settingsManager == nil {

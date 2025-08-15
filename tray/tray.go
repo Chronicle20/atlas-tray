@@ -15,10 +15,11 @@ var trayIcon []byte
 
 // TrayManager manages the system tray functionality
 type TrayManager struct {
-	app          *application.App
-	systemTray   *application.SystemTray
-	mainWindow   *application.WebviewWindow
-	quitCallback func()
+	app                      *application.App
+	systemTray               *application.SystemTray
+	mainWindow               *application.WebviewWindow
+	quitCallback             func()
+	windowVisibilityCallback func(visible bool) // Callback to notify app of visibility changes
 }
 
 // NewTrayManager creates a new tray manager
@@ -93,10 +94,20 @@ func (t *TrayManager) toggleMainWindow() {
 	if t.mainWindow.IsVisible() {
 		log.Println("Hiding main window via tray click")
 		t.mainWindow.Hide()
+		
+		// Notify app of visibility change
+		if t.windowVisibilityCallback != nil {
+			t.windowVisibilityCallback(false)
+		}
 	} else {
 		log.Println("Showing main window via tray click")
 		t.mainWindow.Show()
 		t.mainWindow.Focus()
+		
+		// Notify app of visibility change
+		if t.windowVisibilityCallback != nil {
+			t.windowVisibilityCallback(true)
+		}
 	}
 }
 
@@ -106,6 +117,11 @@ func (t *TrayManager) ShowMainWindow() {
 		log.Println("Showing main window")
 		t.mainWindow.Show()
 		t.mainWindow.Focus()
+		
+		// Notify app of visibility change
+		if t.windowVisibilityCallback != nil {
+			t.windowVisibilityCallback(true)
+		}
 	}
 }
 
@@ -114,6 +130,11 @@ func (t *TrayManager) HideMainWindow() {
 	if t.mainWindow != nil {
 		log.Println("Hiding main window")
 		t.mainWindow.Hide()
+		
+		// Notify app of visibility change
+		if t.windowVisibilityCallback != nil {
+			t.windowVisibilityCallback(false)
+		}
 	}
 }
 
@@ -134,4 +155,9 @@ func (t *TrayManager) GetSystemTray() *application.SystemTray {
 // SetQuitCallback sets a custom callback to be called when the user selects Exit from the context menu
 func (t *TrayManager) SetQuitCallback(callback func()) {
 	t.quitCallback = callback
+}
+
+// SetWindowVisibilityCallback sets a callback to be called when window visibility changes
+func (t *TrayManager) SetWindowVisibilityCallback(callback func(visible bool)) {
+	t.windowVisibilityCallback = callback
 }

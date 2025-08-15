@@ -106,6 +106,12 @@ func (sm *SettingsManager) UpdateWindowState(x, y, width, height int) error {
 	return sm.Save()
 }
 
+// UpdateWindowVisibility updates the window visibility state and saves settings
+func (sm *SettingsManager) UpdateWindowVisibility(visible bool) error {
+	sm.settings.Window.Visible = visible
+	return sm.Save()
+}
+
 // GetMinimizeToTrayOnClose returns whether the application should minimize to tray on close
 func (sm *SettingsManager) GetMinimizeToTrayOnClose() bool {
 	return sm.settings.MinimizeToTrayOnClose
