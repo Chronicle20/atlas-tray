@@ -52,7 +52,14 @@ jobs:
       run: npm ci
       
     - name: Run Go tests
-      run: go test -tags=dev -v ./... -count=1
+      run: |
+        # Run tests sequentially to avoid parallel execution issues
+        go test -tags=dev -v . -count=1
+        go test -tags=dev -v ./config/ -count=1
+        go test -tags=dev -v ./icons/ -count=1
+        go test -tags=dev -v ./launcher/ -count=1
+        go test -tags=dev -v ./tray/ -count=1
+        go test -tags=dev -v ./validation/ -count=1
       env:
         TMPDIR: ${{ runner.temp }}
         GOTMPDIR: ${{ runner.temp }}
