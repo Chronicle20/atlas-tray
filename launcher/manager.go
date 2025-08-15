@@ -42,6 +42,8 @@ type Process struct {
 	Cmd             *exec.Cmd           // The underlying command
 	StartTime       time.Time           // When the process was started
 	Status          ProcessStatus       // Current status of the process
+	Error           *LaunchError        // Error information if the process failed
+	EndTime         *time.Time          // When the process ended (if applicable)
 }
 
 // ProcessStatus represents the status of a running process
@@ -53,6 +55,52 @@ const (
 	ProcessStatusStopped
 	ProcessStatusFailed
 )
+
+// LaunchError represents detailed information about launch failures
+type LaunchError struct {
+	Type       LaunchErrorType `json:"type"`       // Type of error that occurred
+	Message    string          `json:"message"`    // Human-readable error message
+	Details    string          `json:"details"`    // Additional technical details
+	Suggestion string          `json:"suggestion"` // Suggested action to fix the issue
+	Timestamp  time.Time       `json:"timestamp"`  // When the error occurred
+	Retryable  bool            `json:"retryable"`  // Whether this error can be retried
+}
+
+// LaunchErrorType represents the category of launch error
+type LaunchErrorType int
+
+const (
+	LaunchErrorUnknown LaunchErrorType = iota
+	LaunchErrorExecutableNotFound
+	LaunchErrorPermissionDenied
+	LaunchErrorInvalidArguments
+	LaunchErrorProcessStartFailed
+	LaunchErrorEarlyTermination
+	LaunchErrorTimeout
+	LaunchErrorDirectoryNotFound
+)
+
+// String returns a human-readable string representation of the launch error type
+func (e LaunchErrorType) String() string {
+	switch e {
+	case LaunchErrorExecutableNotFound:
+		return "Executable Not Found"
+	case LaunchErrorPermissionDenied:
+		return "Permission Denied"
+	case LaunchErrorInvalidArguments:
+		return "Invalid Arguments"
+	case LaunchErrorProcessStartFailed:
+		return "Process Start Failed"
+	case LaunchErrorEarlyTermination:
+		return "Early Termination"
+	case LaunchErrorTimeout:
+		return "Startup Timeout"
+	case LaunchErrorDirectoryNotFound:
+		return "Directory Not Found"
+	default:
+		return "Unknown Error"
+	}
+}
 
 // String returns a human-readable string representation of the process status
 func (s ProcessStatus) String() string {
@@ -116,9 +164,9 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 
 	installation := installations[installationIndex]
 
-	// Validate executable path exists
-	if _, err := os.Stat(installation.Path); os.IsNotExist(err) {
-		return "", fmt.Errorf("executable not found at path: %s", installation.Path)
+	// Enhanced validation with detailed error reporting
+	if launchErr := im.validateInstallationForLaunch(installation); launchErr != nil {
+		return "", fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
 	}
 
 	// Create command
@@ -128,13 +176,19 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 	if installation.Args != "" {
 		args, err := parseArguments(installation.Args)
 		if err != nil {
-			return "", fmt.Errorf("failed to parse arguments '%s': %v", installation.Args, err)
+			return "", fmt.Errorf("%s: %s", LaunchErrorInvalidArguments.String(), fmt.Sprintf("Failed to parse arguments '%s': %v", installation.Args, err))
 		}
 		cmd.Args = append(cmd.Args, args...)
 	}
 
 	// Set working directory to the directory containing the executable
-	cmd.Dir = getExecutableDirectory(installation.Path)
+	workingDir := getExecutableDirectory(installation.Path)
+	cmd.Dir = workingDir
+
+	// Validate working directory exists
+	if _, err := os.Stat(workingDir); os.IsNotExist(err) {
+		return "", fmt.Errorf("%s: Working directory does not exist: %s", LaunchErrorDirectoryNotFound.String(), workingDir)
+	}
 
 	// Configure process attributes based on platform
 	if runtime.GOOS == "windows" {
@@ -143,9 +197,10 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 
-	// Start the process
+	// Start the process with detailed error handling
 	if err := cmd.Start(); err != nil {
-		return "", fmt.Errorf("failed to start process: %v", err)
+		launchErr := im.categorizeStartupError(err, installation.Path)
+		return "", fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
 	}
 
 	// Create installation key for instance tracking
@@ -183,11 +238,29 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 	log.Printf("Launched '%s' from region '%s' (PID: %d, Process ID: %s)",
 		installation.Name, region, cmd.Process.Pid, processID)
 
-	// Start monitoring the process in a goroutine
-	go im.monitorProcess(processID)
+	// Start enhanced monitoring with early failure detection
+	go im.monitorProcessWithEarlyFailureDetection(processID)
 
-	// Mark as running after successful start
-	process.Status = ProcessStatusRunning
+	// Wait briefly to detect immediate startup failures
+	time.Sleep(100 * time.Millisecond)
+
+	// Check if process is still running after brief delay
+	im.processLock.RLock()
+	currentProcess, exists := im.processes[processID]
+	im.processLock.RUnlock()
+
+	if exists && currentProcess.Status == ProcessStatusFailed {
+		// Process failed immediately, return the error
+		if currentProcess.Error != nil {
+			return "", fmt.Errorf("%s: %s", currentProcess.Error.Type.String(), currentProcess.Error.Message)
+		}
+		return "", fmt.Errorf("Process failed to start successfully")
+	}
+
+	// Mark as running after successful start verification
+	if exists {
+		currentProcess.Status = ProcessStatusRunning
+	}
 
 	return processID, nil
 }
@@ -574,4 +647,253 @@ func (im *InstallationManager) RefreshInstallationIcons() error {
 // This allows other parts of the application to use icon extraction functionality
 func (im *InstallationManager) GetIconExtractor() *icons.IconExtractor {
 	return im.iconExtractor
+}
+
+// validateInstallationForLaunch performs comprehensive validation before launch
+func (im *InstallationManager) validateInstallationForLaunch(installation config.Installation) *LaunchError {
+	// Check if executable exists
+	if _, err := os.Stat(installation.Path); os.IsNotExist(err) {
+		return &LaunchError{
+			Type:       LaunchErrorExecutableNotFound,
+			Message:    fmt.Sprintf("Executable not found at path: %s", installation.Path),
+			Details:    "The specified executable file does not exist",
+			Suggestion: "Please verify the executable path is correct and the file exists",
+			Timestamp:  time.Now(),
+			Retryable:  false,
+		}
+	} else if err != nil {
+		return &LaunchError{
+			Type:       LaunchErrorPermissionDenied,
+			Message:    fmt.Sprintf("Cannot access executable: %s", installation.Path),
+			Details:    err.Error(),
+			Suggestion: "Check file permissions and ensure the file is not locked by another process",
+			Timestamp:  time.Now(),
+			Retryable:  true,
+		}
+	}
+
+	// Check if file is actually executable (basic check)
+	fileInfo, err := os.Stat(installation.Path)
+	if err == nil {
+		if fileInfo.IsDir() {
+			return &LaunchError{
+				Type:       LaunchErrorExecutableNotFound,
+				Message:    "Path points to a directory, not an executable file",
+				Details:    fmt.Sprintf("The path %s is a directory", installation.Path),
+				Suggestion: "Please select the executable file (.exe) instead of the directory",
+				Timestamp:  time.Now(),
+				Retryable:  false,
+			}
+		}
+
+		// Check file size (empty files are suspicious)
+		if fileInfo.Size() == 0 {
+			return &LaunchError{
+				Type:       LaunchErrorExecutableNotFound,
+				Message:    "Executable file is empty",
+				Details:    "The executable file has zero bytes",
+				Suggestion: "The executable file may be corrupted. Try reinstalling the game",
+				Timestamp:  time.Now(),
+				Retryable:  false,
+			}
+		}
+	}
+
+	return nil // No errors found
+}
+
+// categorizeStartupError categorizes errors that occur during process startup
+func (im *InstallationManager) categorizeStartupError(err error, executablePath string) *LaunchError {
+	errorMsg := err.Error()
+	errorType := LaunchErrorProcessStartFailed
+	suggestion := "Try running the executable directly to identify the issue"
+	retryable := true
+
+	// Categorize based on error message content
+	if strings.Contains(strings.ToLower(errorMsg), "permission") || strings.Contains(strings.ToLower(errorMsg), "access") {
+		errorType = LaunchErrorPermissionDenied
+		suggestion = "Check file permissions or try running as administrator"
+	} else if strings.Contains(strings.ToLower(errorMsg), "not found") || strings.Contains(strings.ToLower(errorMsg), "no such file") {
+		errorType = LaunchErrorExecutableNotFound
+		suggestion = "Verify the executable path is correct"
+		retryable = false
+	} else if strings.Contains(strings.ToLower(errorMsg), "directory") {
+		errorType = LaunchErrorDirectoryNotFound
+		suggestion = "Ensure the game installation directory exists"
+	}
+
+	return &LaunchError{
+		Type:       errorType,
+		Message:    fmt.Sprintf("Failed to start %s: %s", filepath.Base(executablePath), errorMsg),
+		Details:    err.Error(),
+		Suggestion: suggestion,
+		Timestamp:  time.Now(),
+		Retryable:  retryable,
+	}
+}
+
+// categorizeRuntimeError categorizes errors that occur during process execution
+func (im *InstallationManager) categorizeRuntimeError(err error) *LaunchError {
+	errorMsg := err.Error()
+	errorType := LaunchErrorUnknown
+	suggestion := "Check the game's log files for more information"
+	retryable := true
+
+	// Try to extract exit code if available
+	if exitError, ok := err.(*exec.ExitError); ok {
+		exitCode := exitError.ExitCode()
+		switch exitCode {
+		case 1:
+			suggestion = "General error occurred. Check game configuration and files"
+		case 2:
+			suggestion = "Invalid arguments or configuration. Check launch parameters"
+		case 126:
+			errorType = LaunchErrorPermissionDenied
+			suggestion = "Permission denied. Try running as administrator"
+		case 127:
+			errorType = LaunchErrorExecutableNotFound
+			suggestion = "Command not found. Check if all dependencies are installed"
+			retryable = false
+		default:
+			if exitCode > 0 {
+				suggestion = fmt.Sprintf("Process exited with code %d. Check game documentation for this error code", exitCode)
+			}
+		}
+		return &LaunchError{
+			Type:       errorType,
+			Message:    fmt.Sprintf("Process terminated with exit code %d", exitCode),
+			Details:    errorMsg,
+			Suggestion: suggestion,
+			Timestamp:  time.Now(),
+			Retryable:  retryable,
+		}
+	}
+
+	return &LaunchError{
+		Type:       errorType,
+		Message:    "Process terminated unexpectedly",
+		Details:    errorMsg,
+		Suggestion: suggestion,
+		Timestamp:  time.Now(),
+		Retryable:  retryable,
+	}
+}
+
+// monitorProcessWithEarlyFailureDetection monitors a process with enhanced failure detection
+func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID string) {
+	im.processLock.RLock()
+	process, exists := im.processes[processID]
+	im.processLock.RUnlock()
+
+	if !exists {
+		return
+	}
+
+	// Early failure detection - check if process dies quickly
+	go func() {
+		time.Sleep(2 * time.Second) // Give process time to initialize
+
+		// Check if process is still alive
+		if process.Cmd.ProcessState == nil {
+			// Process is still running, check if it's actually responsive
+			if err := process.Cmd.Process.Signal(syscall.Signal(0)); err != nil {
+				// Process is not responsive, mark as failed
+				im.processLock.Lock()
+				if process.Status == ProcessStatusStarting {
+					process.Status = ProcessStatusFailed
+					now := time.Now()
+					process.EndTime = &now
+					process.Error = &LaunchError{
+						Type:       LaunchErrorEarlyTermination,
+						Message:    "Process became unresponsive during startup",
+						Details:    err.Error(),
+						Suggestion: "Try launching the executable directly to check for missing dependencies or configuration issues",
+						Timestamp:  now,
+						Retryable:  true,
+					}
+					log.Printf("Process %s became unresponsive during startup: %v", processID, err)
+				}
+				im.processLock.Unlock()
+			}
+		} else if process.Cmd.ProcessState.Exited() {
+			// Process exited quickly, this might be an early failure
+			exitCode := process.Cmd.ProcessState.ExitCode()
+			if exitCode != 0 {
+				im.processLock.Lock()
+				if process.Status == ProcessStatusStarting {
+					process.Status = ProcessStatusFailed
+					now := time.Now()
+					process.EndTime = &now
+					process.Error = &LaunchError{
+						Type:       LaunchErrorEarlyTermination,
+						Message:    fmt.Sprintf("Process exited quickly with code %d", exitCode),
+						Details:    "Process terminated during startup phase",
+						Suggestion: "Check if all required game files and dependencies are present",
+						Timestamp:  now,
+						Retryable:  true,
+					}
+					log.Printf("Process %s exited early with code %d", processID, exitCode)
+				}
+				im.processLock.Unlock()
+			}
+		}
+	}()
+
+	// Wait for the process to complete
+	err := process.Cmd.Wait()
+
+	im.processLock.Lock()
+	defer im.processLock.Unlock()
+
+	now := time.Now()
+	process.EndTime = &now
+
+	if err != nil {
+		// Only update status if it hasn't been marked as failed already by early detection
+		if process.Status != ProcessStatusFailed {
+			process.Status = ProcessStatusFailed
+			process.Error = im.categorizeRuntimeError(err)
+		}
+		log.Printf("Process %s (instance %d) failed: %v", processID, process.InstanceNumber, err)
+	} else {
+		process.Status = ProcessStatusStopped
+		log.Printf("Process %s (instance %d) completed successfully", processID, process.InstanceNumber)
+	}
+
+	// Decrement the instance counter for this installation
+	im.counterLock.Lock()
+	if count := im.instanceCounters[process.InstallationKey]; count > 0 {
+		im.instanceCounters[process.InstallationKey] = count - 1
+		// Clean up counter if no instances are running
+		if im.instanceCounters[process.InstallationKey] == 0 {
+			delete(im.instanceCounters, process.InstallationKey)
+		}
+	}
+	im.counterLock.Unlock()
+}
+
+// GetProcessError returns the error details for a failed process
+func (im *InstallationManager) GetProcessError(processID string) *LaunchError {
+	im.processLock.RLock()
+	defer im.processLock.RUnlock()
+
+	if process, exists := im.processes[processID]; exists {
+		return process.Error
+	}
+	return nil
+}
+
+// GetFailedProcesses returns all processes that have failed
+func (im *InstallationManager) GetFailedProcesses() map[string]*Process {
+	im.processLock.RLock()
+	defer im.processLock.RUnlock()
+
+	result := make(map[string]*Process)
+	for id, process := range im.processes {
+		if process.Status == ProcessStatusFailed {
+			result[id] = process
+		}
+	}
+
+	return result
 }

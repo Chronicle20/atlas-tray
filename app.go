@@ -382,3 +382,62 @@ func (a *App) GetCustomIconsDirectory() (string, error) {
 	iconExtractor := a.installationManager.GetIconExtractor()
 	return iconExtractor.GetCustomIconsDir(), nil
 }
+
+// GetProcessError returns detailed error information for a failed process
+func (a *App) GetProcessError(processID string) *launcher.LaunchError {
+	if a.installationManager == nil {
+		return nil
+	}
+
+	return a.installationManager.GetProcessError(processID)
+}
+
+// GetFailedProcesses returns all processes that have failed
+func (a *App) GetFailedProcesses() map[string]*launcher.Process {
+	if a.installationManager == nil {
+		return make(map[string]*launcher.Process)
+	}
+
+	return a.installationManager.GetFailedProcesses()
+}
+
+// RetryFailedProcess attempts to retry launching a failed installation
+func (a *App) RetryFailedProcess(processID string) (string, error) {
+	if a.installationManager == nil {
+		return "", fmt.Errorf("installation manager not initialized")
+	}
+
+	// Get the failed process details
+	failedProcesses := a.installationManager.GetFailedProcesses()
+	process, exists := failedProcesses[processID]
+	if !exists {
+		return "", fmt.Errorf("failed process %s not found", processID)
+	}
+
+	// Check if the error is retryable
+	if process.Error != nil && !process.Error.Retryable {
+		return "", fmt.Errorf("process error is not retryable: %s", process.Error.Message)
+	}
+
+	// Find the installation index for retry
+	region := process.Region
+	installations := a.installationManager.GetInstallations(region)
+	installationIndex := -1
+	for i, inst := range installations {
+		if inst.Name == process.Installation.Name && inst.Path == process.Installation.Path {
+			installationIndex = i
+			break
+		}
+	}
+
+	if installationIndex == -1 {
+		return "", fmt.Errorf("installation not found for retry")
+	}
+
+	// Clean up the old failed process
+	a.installationManager.CleanupCompletedProcesses()
+
+	// Retry the launch
+	log.Printf("Retrying failed process: %s (region: %s, installation: %s)", processID, region, process.Installation.Name)
+	return a.LaunchInstallation(region, installationIndex)
+}
