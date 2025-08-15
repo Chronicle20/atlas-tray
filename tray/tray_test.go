@@ -131,3 +131,60 @@ func TestWindowVisibilityMethods(t *testing.T) {
 	_ = trayManager.IsWindowVisible  // Function exists
 	_ = trayManager.ToggleMainWindow // Function exists
 }
+
+// TestTrayManagerIntegrity tests the overall integrity of the tray manager
+func TestTrayManagerIntegrity(t *testing.T) {
+	app := &application.App{}
+	window := &application.WebviewWindow{}
+
+	trayManager := NewTrayManager(app, window)
+
+	// Verify all required components are properly initialized
+	if trayManager.app != app {
+		t.Error("TrayManager should maintain correct app reference")
+	}
+
+	if trayManager.mainWindow != window {
+		t.Error("TrayManager should maintain correct window reference")
+	}
+
+	if trayManager.quitCallback == nil {
+		t.Error("TrayManager should have default quit callback initialized")
+	}
+
+	// Test setting callbacks independently
+	trayManager.SetQuitCallback(func() {})
+	trayManager.SetWindowVisibilityCallback(func(bool) {})
+
+	// Verify both callbacks are set
+	if trayManager.quitCallback == nil {
+		t.Error("Quit callback should remain set after being explicitly set")
+	}
+
+	if trayManager.windowVisibilityCallback == nil {
+		t.Error("Window visibility callback should be set after being explicitly set")
+	}
+}
+
+// TestTrayManagerStateManagement tests proper state management
+func TestTrayManagerStateManagement(t *testing.T) {
+	app := &application.App{}
+	window := &application.WebviewWindow{}
+
+	trayManager := NewTrayManager(app, window)
+
+	// Test initial state
+	if trayManager.GetSystemTray() != nil {
+		t.Error("SystemTray should be nil before initialization")
+	}
+
+	// Test state after cleanup (without initialization)
+	trayManager.Cleanup()
+	if trayManager.GetSystemTray() != nil {
+		t.Error("SystemTray should remain nil after cleanup without initialization")
+	}
+
+	// Test multiple cleanups don't cause issues
+	trayManager.Cleanup()
+	trayManager.Cleanup()
+}
