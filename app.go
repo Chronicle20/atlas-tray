@@ -284,3 +284,22 @@ func (a *App) UpdateInstallationManagerConfig() {
 		a.installationManager.UpdateConfig(a.configManager.GetConfig())
 	}
 }
+
+// GetInstallationIconPath returns the icon path for a specific installation
+func (a *App) GetInstallationIconPath(region string, installationIndex int) (string, error) {
+	if a.installationManager == nil {
+		return "", fmt.Errorf("installation manager not initialized")
+	}
+
+	return a.installationManager.GetInstallationIconPath(region, installationIndex)
+}
+
+// RefreshInstallationIcons clears the icon cache and forces re-extraction
+func (a *App) RefreshInstallationIcons() error {
+	if a.installationManager == nil {
+		return fmt.Errorf("installation manager not initialized")
+	}
+
+	log.Println("Refreshing installation icons cache")
+	return a.installationManager.RefreshInstallationIcons()
+}

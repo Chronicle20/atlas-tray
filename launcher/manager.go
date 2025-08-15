@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -13,16 +14,18 @@ import (
 	"time"
 
 	"changeme/config"
+	"changeme/icons"
 )
 
 // InstallationManager manages the launching and tracking of MapleStory installations
 type InstallationManager struct {
-	config      config.Config
-	configLock  sync.RWMutex
-	processes   map[string]*Process
-	processLock sync.RWMutex
-	ctx         context.Context
-	cancelFunc  context.CancelFunc
+	config        config.Config
+	configLock    sync.RWMutex
+	processes     map[string]*Process
+	processLock   sync.RWMutex
+	ctx           context.Context
+	cancelFunc    context.CancelFunc
+	iconExtractor *icons.IconExtractor
 }
 
 // Process represents a running MapleStory process
@@ -65,11 +68,16 @@ func (s ProcessStatus) String() string {
 func NewInstallationManager(config config.Config) *InstallationManager {
 	ctx, cancel := context.WithCancel(context.Background())
 
+	// Create icon cache directory in the user's temp directory
+	cacheDir := filepath.Join(os.TempDir(), "atlas-tray", "icon-cache")
+	iconExtractor := icons.NewIconExtractor(cacheDir)
+
 	return &InstallationManager{
-		config:     config,
-		processes:  make(map[string]*Process),
-		ctx:        ctx,
-		cancelFunc: cancel,
+		config:        config,
+		processes:     make(map[string]*Process),
+		ctx:           ctx,
+		cancelFunc:    cancel,
+		iconExtractor: iconExtractor,
 	}
 }
 
@@ -395,4 +403,69 @@ func parseArguments(args string) ([]string, error) {
 	}
 
 	return result, nil
+}
+
+// GetInstallationIconPath returns the icon path for a specific installation
+// This handles both custom icons and extracted executable icons
+func (im *InstallationManager) GetInstallationIconPath(region string, installationIndex int) (string, error) {
+	im.configLock.RLock()
+	defer im.configLock.RUnlock()
+
+	// Validate region and installation index
+	installations, exists := im.config[region]
+	if !exists {
+		return "", fmt.Errorf("region '%s' not found", region)
+	}
+
+	if installationIndex < 0 || installationIndex >= len(installations) {
+		return "", fmt.Errorf("installation index %d out of range for region '%s'", installationIndex, region)
+	}
+
+	installation := installations[installationIndex]
+
+	// Use the icon extractor to get the icon path
+	iconPath, err := im.iconExtractor.GetIconPath(installation.Path, installation.Icon)
+	if err != nil {
+		return "", fmt.Errorf("failed to get icon for installation '%s': %v", installation.Name, err)
+	}
+
+	return iconPath, nil
+}
+
+// GetInstallationIcon extracts and returns the icon for a specific installation
+func (im *InstallationManager) GetInstallationIcon(region string, installationIndex int) (*icons.ExtractorResult, error) {
+	im.configLock.RLock()
+	defer im.configLock.RUnlock()
+
+	// Validate region and installation index
+	installations, exists := im.config[region]
+	if !exists {
+		return nil, fmt.Errorf("region '%s' not found", region)
+	}
+
+	if installationIndex < 0 || installationIndex >= len(installations) {
+		return nil, fmt.Errorf("installation index %d out of range for region '%s'", installationIndex, region)
+	}
+
+	installation := installations[installationIndex]
+
+	// Use the icon extractor to get the icon
+	result, err := im.iconExtractor.GetIcon(installation.Path, installation.Icon)
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract icon for installation '%s': %v", installation.Name, err)
+	}
+
+	return result, nil
+}
+
+// RefreshInstallationIcons clears the icon cache and forces re-extraction
+// This can be useful when executables are updated or custom icons change
+func (im *InstallationManager) RefreshInstallationIcons() error {
+	return im.iconExtractor.ClearCache()
+}
+
+// GetIconExtractor returns the underlying icon extractor for direct access
+// This allows other parts of the application to use icon extraction functionality
+func (im *InstallationManager) GetIconExtractor() *icons.IconExtractor {
+	return im.iconExtractor
 }
