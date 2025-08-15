@@ -1,59 +1,267 @@
-# Welcome to Your New Wails3 Project!
+# MapleStory Launcher
 
-Congratulations on generating your Wails3 application! This README will guide you through the next steps to get your project up and running.
+A modern desktop application for managing and launching multiple MapleStory installations across different regions and versions. Built with Wails v3, React, and Tailwind CSS.
 
-## Getting Started
+## Features
 
-1. Navigate to your project directory in the terminal.
+- **System Tray Integration**: Runs quietly in the background with easy access via system tray
+- **Multi-Region Support**: Organize installations by region (NA, KMS, etc.) with automatic alphabetical sorting
+- **Version Management**: Launch multiple versions and instances concurrently
+- **Drag & Drop Reordering**: Reorganize installations within regions with persistence
+- **Custom Icons**: Upload custom PNG icons or automatically extract icons from executables
+- **Command Line Arguments**: Configure launch parameters for each installation
+- **Window State Persistence**: Remembers window size, position, and visibility preferences
+- **Configuration Management**: Human-readable JSON configuration with automatic validation
 
-2. To run your application in development mode, use the following command:
+## System Requirements
 
+- **Platform**: Windows only
+- **Go**: 1.24+ (for development)
+- **Node.js**: 18+ with npm (for frontend development)
+
+## Installation
+
+### Option 1: Download Pre-built Executable
+1. Download the latest `atlas-tray.exe` from the [Releases](https://github.com/Chronicle20/atlas-tray/releases) page
+2. Place the executable in your desired location
+3. Run `atlas-tray.exe` to start the application
+
+### Option 2: Build from Source
+
+#### Prerequisites
+1. Install [Go 1.24+](https://golang.org/dl/)
+2. Install [Node.js 18+](https://nodejs.org/)
+3. Install [Wails v3](https://v3.wails.io/getting-started/installation/):
+   ```bash
+   go install github.com/wailsapp/wails/v3/cmd/wails3@latest
    ```
-   wails3 dev
+
+#### Build Steps
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/Chronicle20/atlas-tray.git
+   cd atlas-tray
    ```
 
-   This will start your application and enable hot-reloading for both frontend and backend changes.
-
-3. To build your application for production, use:
-
+2. Install frontend dependencies:
+   ```bash
+   cd frontend
+   npm install
+   cd ..
    ```
+
+3. Build for production:
+   ```bash
    wails3 build
    ```
+   The executable will be created in the `build/bin/` directory.
 
-   This will create a production-ready executable in the `build` directory.
+## Development
 
-## Exploring Wails3 Features
+### Running in Development Mode
+```bash
+wails3 dev
+```
+This starts the application with hot-reloading for both frontend and backend changes.
 
-Now that you have your project set up, it's time to explore the features that Wails3 offers:
+### Running Tests
+```bash
+# Run all Go tests
+go test ./...
 
-1. **Check out the examples**: The best way to learn is by example. Visit the `examples` directory in the `v3/examples` directory to see various sample applications.
+# Run specific test suites
+go test ./config
+go test ./launcher
+go test ./validation
+```
 
-2. **Run an example**: To run any of the examples, navigate to the example's directory and use:
+## Usage
 
-   ```
-   go run .
-   ```
+### First Launch
+1. Start the application - it will appear in your system tray
+2. Left-click the tray icon to open the main window
+3. The application will create default configuration files at:
+   - Settings: `%APPDATA%\MapleLauncher\settings.json`
+   - Installations: `%APPDATA%\MapleLauncher\config.json`
 
-   Note: Some examples may be under development during the alpha phase.
+### Adding Installations
+1. Open the main window
+2. Click "Add Installation" 
+3. Fill out the form:
+   - **Region**: Choose existing region or create new one
+   - **Name**: Display name for this installation (e.g., "v97", "1.2.347")
+   - **Executable Path**: Browse and select the MapleStory.exe file
+   - **Arguments** (optional): Command line arguments (e.g., "-windowed")
+   - **Custom Icon** (optional): Upload a PNG file for custom icon
+4. Click "Save" to add the installation
 
-3. **Explore the documentation**: Visit the [Wails3 documentation](https://v3.wails.io/) for in-depth guides and API references.
+### Managing Installations
+- **Launch**: Click any installation item to launch that version
+- **Edit**: Right-click an installation and select "Edit" to modify settings
+- **Delete**: Right-click an installation and select "Delete" (with confirmation)
+- **Reorder**: Drag and drop installations within the same region
+- **Rename Region**: Right-click a region header and select "Rename"
 
-4. **Join the community**: Have questions or want to share your progress? Join the [Wails Discord](https://discord.gg/JDdSxwjhGf) or visit the [Wails discussions on GitHub](https://github.com/wailsapp/wails/discussions).
+### System Tray Controls
+- **Left-click**: Show/hide main window
+- **Right-click**: Context menu with options:
+  - "Open Launcher": Show main window
+  - "Exit": Close application completely
 
-## Project Structure
+### Window Behavior
+- **Closing the window**: Minimizes to tray (configurable in settings)
+- **Window state**: Size and position are automatically saved and restored
+- **Multiple launches**: Supports running multiple instances simultaneously
 
-Take a moment to familiarize yourself with your project structure:
+## Configuration
 
-- `frontend/`: Contains your frontend code (HTML, CSS, JavaScript/TypeScript)
-- `main.go`: The entry point of your Go backend
-- `app.go`: Define your application structure and methods here
-- `wails.json`: Configuration file for your Wails project
+### Settings File (`%APPDATA%\MapleLauncher\settings.json`)
+```json
+{
+  "configPath": "C:\\Users\\Username\\AppData\\Roaming\\MapleLauncher\\config.json",
+  "window": {
+    "x": 100,
+    "y": 100,
+    "width": 800,
+    "height": 600
+  },
+  "minimizeToTrayOnClose": true
+}
+```
 
-## Next Steps
+### Installation Configuration (`%APPDATA%\MapleLauncher\config.json`)
+```json
+{
+  "NA": [
+    {
+      "name": "v90",
+      "path": "C:\\Games\\MapleStory\\NA\\v90\\MapleStory.exe",
+      "icon": "C:\\Icons\\v90.png",
+      "args": "-windowed"
+    },
+    {
+      "name": "v97",
+      "path": "C:\\Games\\MapleStory\\NA\\v97\\MapleStory.exe"
+    }
+  ],
+  "KMS": [
+    {
+      "name": "v1.2.347",
+      "path": "C:\\Games\\MapleStory\\KMS\\1.2.347\\MapleStory.exe"
+    }
+  ]
+}
+```
 
-1. Modify the frontend in the `frontend/` directory to create your desired UI.
-2. Add backend functionality in `main.go`.
-3. Use `wails3 dev` to see your changes in real-time.
-4. When ready, build your application with `wails3 build`.
+### Configuration Fields
 
-Happy coding with Wails3! If you encounter any issues or have questions, don't hesitate to consult the documentation or reach out to the Wails community.
+#### Settings
+- `configPath`: Full path to the installations configuration file
+- `window`: Saved window state (position and size)
+- `minimizeToTrayOnClose`: Whether closing the window minimizes to tray
+
+#### Installation Entry
+- `name`: Display name for the installation
+- `path`: Full path to the executable file
+- `icon` (optional): Path to custom PNG icon file
+- `args` (optional): Command line arguments to pass to the executable
+
+## Error Handling
+
+### Common Issues
+
+**Launch Failure**: If an executable fails to launch:
+- Check that the path is correct and the file exists
+- Verify the executable has proper permissions
+- Check that any specified arguments are valid
+
+**Configuration Corruption**: If configuration becomes corrupted:
+- Delete `settings.json` and `config.json` to reset to defaults
+- The application will recreate default configuration files
+
+**Tray Icon Issues**: If the tray icon doesn't appear:
+- Restart the application
+- Check Windows notification area settings
+- Ensure the application isn't blocked by antivirus software
+
+### Logging
+The application logs important events to the console during development. For production builds, check Windows Event Viewer for application errors.
+
+## Architecture
+
+### Technology Stack
+- **Backend**: Go 1.24+ with Wails v3 framework
+- **Frontend**: React 18 with TypeScript
+- **Styling**: Tailwind CSS v4 with ShadCn UI components
+- **Build System**: Vite for frontend, Wails for cross-compilation
+- **Icons**: Native Windows PE icon extraction with PNG fallback
+
+### Project Structure
+```
+atlas-tray/
+├── app.go                    # Main application logic and API bindings
+├── main.go                   # Application entry point
+├── config/                   # Configuration management
+│   ├── config.go            # Installation configuration
+│   ├── settings.go          # Application settings
+│   ├── models.go            # Data models and validation
+│   └── migration.go         # Configuration migration logic
+├── launcher/                 # Game launching and process management
+│   └── manager.go           # Installation launcher and process handling
+├── tray/                     # System tray integration
+│   └── tray.go              # Tray icon and menu management
+├── icons/                    # Icon extraction and management
+│   └── extractor.go         # Windows PE icon extraction
+├── validation/               # Input validation and error handling
+│   └── validation.go        # Form validation and error messages
+├── frontend/                 # React frontend application
+│   ├── src/
+│   │   ├── App.tsx          # Main application component
+│   │   ├── components/      # UI components
+│   │   │   ├── RegionSection.tsx       # Collapsible region display
+│   │   │   ├── InstallationItem.tsx    # Individual installation item
+│   │   │   ├── AddEntryDialog.tsx      # Add installation dialog
+│   │   │   ├── EditEntryDialog.tsx     # Edit installation dialog
+│   │   │   ├── DeleteEntryDialog.tsx   # Delete confirmation dialog
+│   │   │   ├── RenameRegionDialog.tsx  # Region rename dialog
+│   │   │   └── ui/                     # ShadCn UI components
+│   │   ├── hooks/           # React hooks (toast notifications)
+│   │   └── lib/             # Utilities and validation helpers
+│   ├── package.json         # Frontend dependencies
+│   └── vite.config.ts       # Vite build configuration
+├── build/                    # Build outputs and Windows resources
+├── go.mod                    # Go module dependencies
+└── wails.json               # Wails project configuration
+```
+
+## Contributing
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/amazing-feature`)
+3. Make your changes
+4. Run tests (`go test ./...`)
+5. Commit your changes (`git commit -m 'Add amazing feature'`)
+6. Push to the branch (`git push origin feature/amazing-feature`)
+7. Open a Pull Request
+
+### Development Guidelines
+- Follow Go conventions and formatting (`go fmt`)
+- Add tests for new functionality
+- Update documentation for user-facing changes
+- Ensure cross-platform compatibility considerations for Windows
+
+## License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## Support
+
+- **Issues**: Report bugs and request features via [GitHub Issues](https://github.com/Chronicle20/atlas-tray/issues)
+- **Discussions**: Join conversations in [GitHub Discussions](https://github.com/Chronicle20/atlas-tray/discussions)
+- **Documentation**: Visit the [Wiki](https://github.com/Chronicle20/atlas-tray/wiki) for additional guides
+
+## Acknowledgments
+
+- Built with [Wails v3](https://v3.wails.io/) - Go + Web frontend framework
+- UI components powered by [ShadCn UI](https://ui.shadcn.com/)
+- Icons provided by [Lucide React](https://lucide.dev/)
