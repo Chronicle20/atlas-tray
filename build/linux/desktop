@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=MapleStory Launcher
+Comment=Desktop application for managing multiple MapleStory installations
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/atlas-tray %u
+Terminal=false
+Type=Application
+Icon=atlas-tray
+Categories=Utility;
+StartupWMClass=atlas-tray
+
+ 

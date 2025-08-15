@@ -1,0 +1,15 @@
+{
+	"fixed": {
+		"file_version": "0.1.0"
+	},
+	"info": {
+		"0000": {
+			"ProductVersion": "0.1.0",
+			"CompanyName": "Chronicle20",
+			"FileDescription": "Desktop application for managing multiple MapleStory installations",
+			"LegalCopyright": "© now, My Company",
+			"ProductName": "MapleStory Launcher",
+			"Comments": "This is a comment"
+		}
+	}
+}
