@@ -13,12 +13,25 @@ vars:
 
 tasks:
   build:
-    summary: Builds the application
+    summary: Builds the application in development mode
     cmds:
       - task: "{{OS}}:build"
 
+  build:production:
+    summary: Builds the application for production with optimizations
+    cmds:
+      - task: "{{OS}}:build"
+        vars:
+          PRODUCTION: "true"
+          VERSION: "{{.VERSION | default .VERSION_FROM_CONFIG}}"
+    vars:
+      VERSION_FROM_CONFIG: 
+        sh: grep 'version:' build/config.yml | cut -d'"' -f2 | tr -d ' '
+
   package:
     summary: Packages a production build of the application
+    deps:
+      - task: build:production
     cmds:
       - task: "{{OS}}:package"
 
@@ -31,4 +44,13 @@ tasks:
     summary: Runs the application in development mode
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  clean:
+    summary: Cleans build artifacts and dependencies
+    cmds:
+      - rm -rf {{.BIN_DIR}}
+      - rm -rf frontend/dist
+      - rm -rf frontend/node_modules
+      - go clean -cache
+      - go clean -modcache
 

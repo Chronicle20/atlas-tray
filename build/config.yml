@@ -43,6 +43,21 @@ dev_mode:
     - cmd: wails3 task run
       type: primary
 
+# Production build configuration
+production:
+  # Frontend build optimizations
+  frontend:
+    minify: true
+    tree_shaking: true
+    code_splitting: true
+    compress_assets: true
+  
+  # Backend build optimizations  
+  backend:
+    optimize_size: true
+    strip_debug: true
+    enable_upx: false  # Disable UPX compression by default for compatibility
+
 # File Associations
 # More information at: https://v3.wails.io/noit/done/yet
 fileAssociations:

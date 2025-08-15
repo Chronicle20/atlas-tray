@@ -7,6 +7,12 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// Build-time variables set by ldflags
+var (
+	version   = "dev"
+	buildDate = "unknown"
+)
+
 // main function serves as the application's entry point. It initializes the MapleStory Launcher application,
 // creates the main window, and runs the application. It handles any errors that might occur during startup.
 func main() {
@@ -27,19 +33,7 @@ func main() {
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
 	// 'Services' contains the main application service.
 	// 'Mac' options tailor the application when running an macOS.
-	app := application.New(application.Options{
-		Name:        "MapleStory Launcher",
-		Description: "A unified launcher for multiple MapleStory installations",
-		Services: []application.Service{
-			application.NewService(appService),
-		},
-		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
-		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: false,
-		},
-	})
+	app := createAppWithBuildOptions(appService)
 
 	// Create a new window with the necessary options using saved window state.
 	// 'Title' is the title of the window.
