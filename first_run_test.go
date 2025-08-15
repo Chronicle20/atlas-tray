@@ -182,7 +182,7 @@ func TestFirstRunExperience(t *testing.T) {
 			t.Fatalf("Settings load failed: %v", err)
 		}
 
-		// Validate loaded settings - expect config path to be empty initially  
+		// Validate loaded settings - expect config path to be empty initially
 		errors := settingsManager.ValidateSettings()
 		// On first run, we expect one error: empty config path
 		// This is normal behavior and gets resolved when LoadSettings is called
@@ -196,7 +196,7 @@ func TestFirstRunExperience(t *testing.T) {
 	t.Run("First Run - Directory Permissions", func(t *testing.T) {
 		// Verify that directories were created with correct permissions
 		mapleLauncherDir := filepath.Join(tempDir, "MapleLauncher")
-		
+
 		info, err := os.Stat(mapleLauncherDir)
 		if err != nil {
 			t.Fatalf("Failed to stat MapleLauncher directory: %v", err)
@@ -259,14 +259,14 @@ func TestFirstRunErrorHandling(t *testing.T) {
 		// Try to create settings manager
 		settingsManager := config.NewSettingsManager()
 		err = settingsManager.Load()
-		
+
 		// Should fail gracefully but continue with defaults
 		if err == nil {
 			t.Log("Settings load succeeded despite read-only directory (using defaults)")
 		} else {
 			// Error is expected, but should be handled gracefully
-			if !strings.Contains(err.Error(), "permission denied") && 
-			   !strings.Contains(err.Error(), "access is denied") {
+			if !strings.Contains(err.Error(), "permission denied") &&
+				!strings.Contains(err.Error(), "access is denied") {
 				t.Errorf("Expected permission error, got: %v", err)
 			}
 		}
@@ -275,7 +275,7 @@ func TestFirstRunErrorHandling(t *testing.T) {
 	t.Run("First Run - Invalid Config Path", func(t *testing.T) {
 		// Create a temporary directory to ensure APPDATA is set
 		tempDir := t.TempDir()
-		
+
 		// Save original APPDATA environment variable
 		originalAppData := os.Getenv("APPDATA")
 		defer func() {
@@ -286,15 +286,15 @@ func TestFirstRunErrorHandling(t *testing.T) {
 			}
 		}()
 		os.Setenv("APPDATA", tempDir)
-		
+
 		configManager := config.NewConfigManager()
-		
+
 		// Set an invalid config path
 		invalidPath := "/invalid/path/config.json"
 		if runtime.GOOS == "windows" {
 			invalidPath = "Z:\\invalid\\path\\config.json"
 		}
-		
+
 		err := configManager.SetConfigPath(invalidPath)
 		if err != nil {
 			t.Fatalf("Failed to set invalid config path: %v", err)
@@ -314,4 +314,3 @@ func TestFirstRunErrorHandling(t *testing.T) {
 		}
 	})
 }
-
