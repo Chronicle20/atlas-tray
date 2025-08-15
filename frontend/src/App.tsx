@@ -1,14 +1,16 @@
 import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
 import { Events } from "@wailsio/runtime";
-import { HandleWindowClose } from '../bindings/changeme/app';
+import { Plus, AlertCircle, RefreshCw } from "lucide-react";
+import { HandleWindowClose, GetConfig, LaunchInstallation } from '../bindings/changeme/app';
+import { Config } from '../bindings/changeme/config/models';
+import { RegionSection } from './components/RegionSection';
 
 function App() {
-  const [installations] = useState([
-    { id: 1, region: 'NA', name: 'v90', path: 'C:\\Games\\MapleStory\\NA\\v90\\MapleStory.exe' },
-    { id: 2, region: 'NA', name: 'v97', path: 'C:\\Games\\MapleStory\\NA\\v97\\MapleStory.exe' },
-    { id: 3, region: 'KMS', name: 'v1.2.347', path: 'C:\\Games\\MapleStory\\KMS\\1.2.347\\MapleStory.exe' },
-  ]);
+  const [config, setConfig] = useState<Config>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [launching, setLaunching] = useState<string | null>(null);
 
   useEffect(() => {
     // Handle window closing event to implement minimize-to-tray behavior
@@ -26,15 +28,61 @@ function App() {
     return unregister;
   }, []);
 
-  const handleLaunch = (installation: typeof installations[0]) => {
-    // TODO: This will call the backend service to launch the game
-    console.log(`Launching ${installation.name} from ${installation.region}`);
+  // Load configuration on component mount
+  useEffect(() => {
+    loadConfig();
+  }, []);
+
+  const loadConfig = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const loadedConfig = await GetConfig();
+      setConfig(loadedConfig || {});
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load configuration');
+      console.error('Error loading configuration:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLaunch = async (region: string, installationIndex: number) => {
+    const launchKey = `${region}-${installationIndex}`;
+    setLaunching(launchKey);
+    setError(null);
+    
+    try {
+      console.log(`Launching installation ${installationIndex} from region ${region}`);
+      await LaunchInstallation(region, installationIndex);
+      console.log('Launch successful');
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to launch installation';
+      setError(errorMessage);
+      console.error('Launch error:', err);
+    } finally {
+      setLaunching(null);
+    }
   };
 
   const handleAddInstallation = () => {
     // TODO: This will open a dialog to add a new installation
     console.log('Add new installation');
   };
+
+  const handleEdit = (region: string, installationIndex: number) => {
+    // TODO: This will open a dialog to edit an existing installation
+    console.log(`Edit installation ${installationIndex} in region ${region}`);
+  };
+
+  const handleDelete = (region: string, installationIndex: number) => {
+    // TODO: This will show a confirmation dialog and delete the installation
+    console.log(`Delete installation ${installationIndex} from region ${region}`);
+  };
+
+  // Get sorted regions (alphabetically)
+  const sortedRegions = Object.keys(config).sort();
+  const hasInstallations = sortedRegions.length > 0;
 
   return (
     <div className="min-h-screen bg-background p-6">
@@ -46,54 +94,81 @@ function App() {
             <p className="text-sm text-muted-foreground">Manage your MapleStory installations</p>
           </div>
         </div>
-        <Button onClick={handleAddInstallation} variant="outline">
-          Add Installation
-        </Button>
+        
+        <div className="flex items-center gap-2">
+          <Button 
+            onClick={loadConfig} 
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            className="flex items-center gap-2"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+          <Button 
+            onClick={handleAddInstallation} 
+            className="flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            Add Installation
+          </Button>
+        </div>
       </header>
 
-      <div className="space-y-6">
-        {/* Group installations by region */}
-        {Object.entries(
-          installations.reduce((groups, installation) => {
-            const region = installation.region;
-            if (!groups[region]) groups[region] = [];
-            groups[region].push(installation);
-            return groups;
-          }, {} as Record<string, typeof installations>)
-        ).map(([region, regionInstallations]) => (
-          <div key={region} className="bg-card rounded-lg border p-4">
-            <h2 className="text-lg font-semibold mb-4 text-foreground">{region}</h2>
-            <div className="space-y-2">
-              {regionInstallations.map((installation) => (
-                <div key={installation.id} className="flex items-center justify-between p-3 bg-background rounded border hover:bg-accent transition-colors">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 bg-primary/10 rounded flex items-center justify-center">
-                      <span className="text-xs font-mono text-primary">MS</span>
-                    </div>
-                    <div>
-                      <div className="font-medium text-foreground">{installation.name}</div>
-                      <div className="text-xs text-muted-foreground font-mono truncate max-w-md">
-                        {installation.path}
-                      </div>
-                    </div>
-                  </div>
-                  <Button onClick={() => handleLaunch(installation)} size="sm">
-                    Launch
-                  </Button>
-                </div>
+      {/* Error display */}
+      {error && (
+        <div className="mb-6 p-4 bg-destructive/10 border border-destructive/20 rounded-lg">
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="w-4 h-4" />
+            <span className="font-medium">Error</span>
+          </div>
+          <p className="text-sm text-destructive/80 mt-1">{error}</p>
+        </div>
+      )}
+
+      {/* Loading state */}
+      {loading && (
+        <div className="text-center py-12">
+          <RefreshCw className="w-8 h-8 animate-spin mx-auto text-muted-foreground mb-2" />
+          <p className="text-muted-foreground">Loading configuration...</p>
+        </div>
+      )}
+
+      {/* Main content */}
+      {!loading && (
+        <>
+          {hasInstallations ? (
+            <div className="space-y-4">
+              {sortedRegions.map((region) => (
+                <RegionSection
+                  key={region}
+                  region={region}
+                  installations={config[region] || []}
+                  onLaunch={handleLaunch}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                  launching={launching}
+                />
               ))}
             </div>
-          </div>
-        ))}
-      </div>
-
-      {installations.length === 0 && (
-        <div className="text-center mt-12">
-          <div className="text-muted-foreground mb-4">
-            <p>No MapleStory installations found.</p>
-            <p>Click "Add Installation" to get started.</p>
-          </div>
-        </div>
+          ) : (
+            <div className="text-center mt-12">
+              <div className="text-muted-foreground mb-6">
+                <p className="text-lg mb-2">No MapleStory installations configured.</p>
+                <p>Get started by adding your first installation.</p>
+              </div>
+              <Button 
+                onClick={handleAddInstallation}
+                size="lg"
+                className="flex items-center gap-2"
+              >
+                <Plus className="w-5 h-5" />
+                Add Your First Installation
+              </Button>
+            </div>
+          )}
+        </>
       )}
     </div>
   )
