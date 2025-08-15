@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"changeme/config"
+	"github.com/Chronicle20/atlas-tray/config"
 )
 
 func TestLaunchErrorTypes(t *testing.T) {

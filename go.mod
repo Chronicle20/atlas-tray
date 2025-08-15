@@ -1,4 +1,4 @@
-module changeme
+module github.com/Chronicle20/atlas-tray
 
 go 1.24.0
 

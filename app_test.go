@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"changeme/tray"
+	"github.com/Chronicle20/atlas-tray/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 

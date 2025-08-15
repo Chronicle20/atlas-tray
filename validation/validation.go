@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"changeme/config"
+	"github.com/Chronicle20/atlas-tray/config"
 )
 
 // ValidationError represents a validation error with context

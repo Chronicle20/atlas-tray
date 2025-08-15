@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"changeme/config"
-	"changeme/icons"
+	"github.com/Chronicle20/atlas-tray/config"
+	"github.com/Chronicle20/atlas-tray/icons"
 )
 
 // InstallationManager manages the launching and tracking of MapleStory installations

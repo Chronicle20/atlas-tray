@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"changeme/config"
+	"github.com/Chronicle20/atlas-tray/config"
 )
 
 func TestInstallationValidator_ValidateName(t *testing.T) {

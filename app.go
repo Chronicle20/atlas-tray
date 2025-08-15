@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"changeme/config"
-	"changeme/launcher"
-	"changeme/tray"
-	"changeme/validation"
+	"github.com/Chronicle20/atlas-tray/config"
+	"github.com/Chronicle20/atlas-tray/launcher"
+	"github.com/Chronicle20/atlas-tray/tray"
+	"github.com/Chronicle20/atlas-tray/validation"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
