@@ -49,7 +49,7 @@ jobs:
       run: npm ci
       
     - name: Run Go tests
-      run: go test -v ./...
+      run: go test -tags=dev -v ./...
       
     - name: Build frontend
       working-directory: frontend
