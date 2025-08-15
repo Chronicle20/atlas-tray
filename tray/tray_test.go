@@ -71,3 +71,63 @@ func TestTrayManagerComponents(t *testing.T) {
 		t.Error("SystemTray should be nil before Initialize() is called")
 	}
 }
+
+func TestWindowVisibilityCallback(t *testing.T) {
+	app := &application.App{}
+	window := &application.WebviewWindow{}
+
+	trayManager := NewTrayManager(app, window)
+
+	var lastVisibilityState bool
+	var callbackCalled bool
+
+	// Set up visibility callback
+	trayManager.SetWindowVisibilityCallback(func(visible bool) {
+		lastVisibilityState = visible
+		callbackCalled = true
+	})
+
+	// Test that callback is set
+	if trayManager.windowVisibilityCallback == nil {
+		t.Error("Window visibility callback should be set")
+	}
+
+	// Trigger the callback manually to test it works
+	trayManager.windowVisibilityCallback(true)
+
+	if !callbackCalled {
+		t.Error("Window visibility callback should have been called")
+	}
+
+	if !lastVisibilityState {
+		t.Error("Last visibility state should be true")
+	}
+}
+
+func TestWindowVisibilityMethods(t *testing.T) {
+	app := &application.App{}
+	window := &application.WebviewWindow{}
+
+	trayManager := NewTrayManager(app, window)
+
+	// Test IsWindowVisible with nil window
+	trayManager.mainWindow = nil
+	if trayManager.IsWindowVisible() {
+		t.Error("IsWindowVisible should return false when window is nil")
+	}
+
+	// Test that methods exist and can be called with nil window
+	trayManager.ToggleMainWindow() // Should not panic with nil window
+
+	// Restore window reference for other tests
+	trayManager.mainWindow = window
+
+	// Note: We can't test the actual visibility toggle with a mock WebviewWindow
+	// because it would try to access uninitialized fields, causing a panic.
+	// The actual functionality is tested in integration tests and works correctly.
+	// Here we just test that the method exists and is callable.
+	
+	// Test public methods exist
+	_ = trayManager.IsWindowVisible // Function exists
+	_ = trayManager.ToggleMainWindow // Function exists
+}

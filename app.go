@@ -199,6 +199,21 @@ func (a *App) HideMainWindow() {
 	}
 }
 
+// ToggleMainWindow toggles the main window visibility via tray manager
+func (a *App) ToggleMainWindow() {
+	if a.trayManager != nil {
+		a.trayManager.ToggleMainWindow()
+	}
+}
+
+// IsMainWindowVisible returns whether the main window is currently visible
+func (a *App) IsMainWindowVisible() bool {
+	if a.trayManager != nil {
+		return a.trayManager.IsWindowVisible()
+	}
+	return false
+}
+
 // HandleWindowClose handles window close event based on minimize to tray setting
 // Returns true if the window should be allowed to close, false if it should minimize to tray
 func (a *App) HandleWindowClose() bool {

@@ -161,3 +161,16 @@ func (t *TrayManager) SetQuitCallback(callback func()) {
 func (t *TrayManager) SetWindowVisibilityCallback(callback func(visible bool)) {
 	t.windowVisibilityCallback = callback
 }
+
+// IsWindowVisible returns the current visibility state of the main window
+func (t *TrayManager) IsWindowVisible() bool {
+	if t.mainWindow == nil {
+		return false
+	}
+	return t.mainWindow.IsVisible()
+}
+
+// ToggleMainWindow exposes the toggle functionality for external use
+func (t *TrayManager) ToggleMainWindow() {
+	t.toggleMainWindow()
+}
