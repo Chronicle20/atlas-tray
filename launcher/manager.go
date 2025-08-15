@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -109,9 +110,11 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 
 	// Add command-line arguments if specified
 	if installation.Args != "" {
-		// Simple argument parsing - split by spaces
-		// TODO: In a production environment, you might want more sophisticated argument parsing
-		cmd.Args = append(cmd.Args, installation.Args)
+		args, err := parseArguments(installation.Args)
+		if err != nil {
+			return "", fmt.Errorf("failed to parse arguments '%s': %v", installation.Args, err)
+		}
+		cmd.Args = append(cmd.Args, args...)
 	}
 
 	// Set working directory to the directory containing the executable
@@ -333,4 +336,63 @@ func getExecutableDirectory(execPath string) string {
 	}
 
 	return execPath[:lastSlash]
+}
+
+// parseArguments parses a command line argument string into individual arguments
+// Supports quoted arguments, escaped quotes, and proper space handling
+func parseArguments(args string) ([]string, error) {
+	var result []string
+	var current strings.Builder
+	inQuotes := false
+	escapeNext := false
+	
+	for i, char := range args {
+		switch {
+		case escapeNext:
+			// Previous character was a backslash, add this character literally
+			current.WriteRune(char)
+			escapeNext = false
+			
+		case char == '\\':
+			// Check if this is escaping a quote
+			if i+1 < len(args) && (args[i+1] == '"' || args[i+1] == '\'') {
+				escapeNext = true
+			} else {
+				// Regular backslash, add it literally
+				current.WriteRune(char)
+			}
+			
+		case char == '"' || char == '\'':
+			// Toggle quote state
+			inQuotes = !inQuotes
+			
+		case char == ' ' || char == '\t':
+			if inQuotes {
+				// Inside quotes, preserve whitespace
+				current.WriteRune(char)
+			} else {
+				// Outside quotes, space is a separator
+				if current.Len() > 0 {
+					result = append(result, current.String())
+					current.Reset()
+				}
+			}
+			
+		default:
+			// Regular character
+			current.WriteRune(char)
+		}
+	}
+	
+	// Check for unclosed quotes
+	if inQuotes {
+		return nil, fmt.Errorf("unclosed quote in arguments")
+	}
+	
+	// Add the final argument if there is one
+	if current.Len() > 0 {
+		result = append(result, current.String())
+	}
+	
+	return result, nil
 }
