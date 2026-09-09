@@ -276,42 +276,6 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 	return processID, nil
 }
 
-// monitorProcess monitors a process and updates its status when it terminates
-func (im *InstallationManager) monitorProcess(processID string) {
-	im.processLock.RLock()
-	process, exists := im.processes[processID]
-	im.processLock.RUnlock()
-
-	if !exists {
-		return
-	}
-
-	// Wait for the process to complete
-	err := process.Cmd.Wait()
-
-	im.processLock.Lock()
-	defer im.processLock.Unlock()
-
-	if err != nil {
-		process.Status = ProcessStatusFailed
-		log.Printf("Process %s (instance %d) failed: %v", processID, process.InstanceNumber, err)
-	} else {
-		process.Status = ProcessStatusStopped
-		log.Printf("Process %s (instance %d) completed successfully", processID, process.InstanceNumber)
-	}
-
-	// Decrement the instance counter for this installation
-	im.counterLock.Lock()
-	if count := im.instanceCounters[process.InstallationKey]; count > 0 {
-		im.instanceCounters[process.InstallationKey] = count - 1
-		// Clean up counter if no instances are running
-		if im.instanceCounters[process.InstallationKey] == 0 {
-			delete(im.instanceCounters, process.InstallationKey)
-		}
-	}
-	im.counterLock.Unlock()
-}
-
 // GetRunningProcesses returns a list of all currently running processes
 func (im *InstallationManager) GetRunningProcesses() map[string]*Process {
 	im.processLock.RLock()
