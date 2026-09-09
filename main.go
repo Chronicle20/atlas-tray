@@ -5,6 +5,7 @@ import (
 
 	"github.com/Chronicle20/atlas-tray/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // Build-time variables set by ldflags
@@ -56,24 +57,38 @@ func main() {
 	})
 
 	// Note: Window close handling will be implemented via frontend event listener
-	// calling the HandleWindowClose service method. With ApplicationShouldTerminateAfterLastWindowClosed
-	// set to false, the app will continue running in the background when window is closed.
+	// calling the HandleWindowClose service method. With
+	// Windows.DisableQuitOnLastWindowClosed set to true, the app continues
+	// running in the background when the window is closed.
 
 	// Initialize system tray manager
 	trayManager := tray.NewTrayManager(app, mainWindow)
-	if err := trayManager.Initialize(); err != nil {
-		log.Printf("Warning: Failed to initialize system tray: %v", err)
-		// Continue without tray - show window as fallback
-		mainWindow.Show()
-	} else {
-		// Restore window visibility based on saved state
-		if windowState.Visible {
+	trayErr := trayManager.Initialize()
+	if trayErr != nil {
+		log.Printf("Warning: Failed to initialize system tray: %v", trayErr)
+	}
+
+	// Decide window visibility only once the application is actually running.
+	//
+	// WebviewWindow.Show returns early while globalApplication.impl is nil
+	// (webview_window.go:455), so calling it before app.Run() silently does
+	// nothing. Both branches below used to run before Run and were therefore
+	// dead: with the tray broken the fallback never showed a window, and a
+	// session saved as visible never came back. Combined with the Hide() inside
+	// tray Initialize, the window could not be shown at startup by any path.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		switch {
+		case trayErr != nil:
+			// No tray to reach the app from - the window is the only way in.
+			log.Println("System tray unavailable - showing window as fallback")
+			mainWindow.Show()
+		case windowState.Visible:
 			log.Println("Restoring window to visible state from previous session")
 			mainWindow.Show()
-		} else {
+		default:
 			log.Println("System tray initialized successfully - window hidden per saved state")
 		}
-	}
+	})
 
 	// Connect tray manager to the app service for proper integration
 	appService.SetTrayManager(trayManager)
