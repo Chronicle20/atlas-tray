@@ -54,6 +54,16 @@ Skip `/spec-task` only for trivial fixes that don't warrant a PRD; document thos
 
 Both `superpowers:brainstorming` and `superpowers:writing-plans` default to `docs/superpowers/specs/` and `docs/superpowers/plans/`. **In this project, both go under `docs/tasks/task-NNN-slug/` instead.** When invoking those skills directly (outside the phase commands), pass the task folder explicitly so artifacts land in the right place.
 
+### Implementation Pattern
+
+Implementation work is dispatched to the `task-implementer` agent — never a
+bare `general-purpose` subagent. It carries the contracts this repo has paid
+for: the `-tags=dev` requirement, per-package `-race` runs, the `pkg-config`
+and `wails3` environment traps, a 120-call budget with a PARTIAL hand-back, the
+measurement rules for claiming a test is discriminating, and this codebase's
+characteristic defect class (a swallowed error surviving as a plausible zero
+value that something later writes to disk).
+
 ### Code Review Pattern
 
 Code review uses three modular reviewer agents, dispatched in parallel:

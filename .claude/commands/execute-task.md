@@ -38,6 +38,8 @@ Use the Skill tool to invoke `superpowers:subagent-driven-development` (default)
 - Project conventions: `<worktree>/CLAUDE.md`
 - **Worktree absolute path** (`<worktree>`) for every dispatched implementer subagent. Subagent prompts MUST follow cwd-discipline: every Bash call prefixed with `cd <worktree> && ...`, post-commit branch verification, no destructive git ops, no `git add -A` / `git add .`.
 
+**Dispatch `task-implementer`, never `general-purpose`, for implementation work.** It carries the contracts this repo has paid for — the `-tags=dev` requirement, per-package `-race` runs, the `pkg-config` and `wails3` environment traps, the measurement rules, and this codebase's swallowed-error defect class. A bare `general-purpose` dispatch means re-deriving all of that in the prompt, differently every time.
+
 If the user explicitly requests inline mode this session (rare), invoke `superpowers:executing-plans` instead.
 
 ### Step 5 — On completion
