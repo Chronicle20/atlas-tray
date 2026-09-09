@@ -183,3 +183,97 @@ func TestDefaultSettings(t *testing.T) {
 		t.Error("Expected ConfigPath to be empty in default settings")
 	}
 }
+
+// referenceMove is an independent remove-then-insert implementation used as the
+// oracle for MoveInstallation. Names are single letters so failures read as
+// strings like "BCDEA".
+func referenceMove(names []string, fromIndex, toIndex int) []string {
+	item := names[fromIndex]
+	without := make([]string, 0, len(names))
+	without = append(without, names[:fromIndex]...)
+	without = append(without, names[fromIndex+1:]...)
+
+	result := make([]string, 0, len(names))
+	result = append(result, without[:toIndex]...)
+	result = append(result, item)
+	result = append(result, without[toIndex:]...)
+	return result
+}
+
+func regionNames(c Config, region string) string {
+	out := ""
+	for _, inst := range c.GetInstallations(region) {
+		out += inst.Name
+	}
+	return out
+}
+
+// TestMoveInstallationExhaustive checks every (n, from, to) permutation for
+// region sizes 2..6 against a reference remove-then-insert implementation.
+func TestMoveInstallationExhaustive(t *testing.T) {
+	letters := []string{"A", "B", "C", "D", "E", "F"}
+
+	for n := 2; n <= 6; n++ {
+		for from := 0; from < n; from++ {
+			for to := 0; to < n; to++ {
+				if from == to {
+					continue
+				}
+
+				config := make(Config)
+				for i := 0; i < n; i++ {
+					config.AddInstallation("NA", Installation{
+						Name: letters[i],
+						Path: "C:\\Games\\" + letters[i] + ".exe",
+					})
+				}
+
+				want := ""
+				for _, name := range referenceMove(letters[:n], from, to) {
+					want += name
+				}
+
+				config.MoveInstallation("NA", from, to)
+				got := regionNames(config, "NA")
+
+				if got != want {
+					t.Errorf("n=%d from=%d to=%d: got=%s want=%s", n, from, to, got, want)
+				}
+			}
+		}
+	}
+}
+
+// TestMoveInstallationInvalid verifies out-of-range and no-op moves leave the
+// region untouched.
+func TestMoveInstallationInvalid(t *testing.T) {
+	tests := []struct {
+		name             string
+		region           string
+		fromIndex        int
+		toIndex          int
+		expectedOrdering string
+	}{
+		{"unknown region", "EU", 0, 1, "ABC"},
+		{"negative from", "NA", -1, 1, "ABC"},
+		{"negative to", "NA", 1, -1, "ABC"},
+		{"from out of range", "NA", 3, 1, "ABC"},
+		{"to out of range", "NA", 1, 3, "ABC"},
+		{"same index", "NA", 1, 1, "ABC"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := make(Config)
+			for _, name := range []string{"A", "B", "C"} {
+				config.AddInstallation("NA", Installation{Name: name, Path: "C:\\Games\\" + name + ".exe"})
+			}
+
+			config.MoveInstallation(tt.region, tt.fromIndex, tt.toIndex)
+
+			if got := regionNames(config, "NA"); got != tt.expectedOrdering {
+				t.Errorf("Expected ordering '%s', got '%s'", tt.expectedOrdering, got)
+			}
+		})
+	}
+}

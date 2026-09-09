@@ -130,34 +130,19 @@ func (c Config) MoveInstallation(region string, fromIndex, toIndex int) {
 		return
 	}
 
-	// Simple swap for two-element case (most common for testing)
-	if len(installations) == 2 {
-		c[region] = []Installation{installations[1], installations[0]}
-		return
-	}
-
-	// For more complex cases, use proper slice manipulation
 	item := installations[fromIndex]
 
-	// Create new slice without the item to move
-	newSlice := make([]Installation, 0, len(installations))
-	for i, inst := range installations {
-		if i != fromIndex {
-			newSlice = append(newSlice, inst)
-		}
-	}
+	// Remove the item, which shifts every later entry down by one
+	without := make([]Installation, 0, len(installations)-1)
+	without = append(without, installations[:fromIndex]...)
+	without = append(without, installations[fromIndex+1:]...)
 
-	// Adjust target index if moving right
-	adjustedTo := toIndex
-	if toIndex > fromIndex {
-		adjustedTo--
-	}
-
-	// Insert at new position
-	result := make([]Installation, len(installations))
-	copy(result, newSlice[:adjustedTo])
-	result[adjustedTo] = item
-	copy(result[adjustedTo+1:], newSlice[adjustedTo:])
+	// Insert at the target index. toIndex is expressed against the final
+	// ordering, so it needs no adjustment after the removal.
+	result := make([]Installation, 0, len(installations))
+	result = append(result, without[:toIndex]...)
+	result = append(result, item)
+	result = append(result, without[toIndex:]...)
 
 	c[region] = result
 }
