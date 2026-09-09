@@ -91,12 +91,33 @@ export function AddEntryDialog({ open, onOpenChange, onSuccess, onError, existin
     }
   }, [formData, customIconFile, installations])
   
+  // Each field gets the sanitizer that matches it, mirroring the backend's
+  // InputSanitizer methods (SanitizeInstallationName, SanitizeRegionName,
+  // SanitizePath, SanitizeArguments).
+  const sanitizeField = (field: string, value: string): string => {
+    switch (field) {
+      case 'name':
+        return validation.sanitizeInstallationName(value)
+      case 'region':
+        return validation.sanitizeRegionName(value)
+      case 'path':
+        return validation.sanitizePath(value)
+      case 'args':
+        return validation.sanitizeArguments(value)
+      default:
+        return value
+    }
+  }
+
   const handleFieldChange = (field: string, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: validation.sanitizeInstallationName(value) }))
+    // Keep the raw value while typing: every sanitizer trims, so running one
+    // per keystroke eats spaces the user is still in the middle of typing.
+    setFormData(prev => ({ ...prev, [field]: value }))
     setTouched(prev => ({ ...prev, [field]: true }))
   }
-  
+
   const handleFieldBlur = (field: string) => {
+    setFormData(prev => ({ ...prev, [field]: sanitizeField(field, prev[field as keyof typeof prev]) }))
     setTouched(prev => ({ ...prev, [field]: true }))
   }
 
