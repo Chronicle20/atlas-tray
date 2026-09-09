@@ -25,7 +25,7 @@ interface RegionSectionProps {
   onEdit?: (region: string, installationIndex: number) => void;
   onDelete?: (region: string, installationIndex: number) => void;
   onReorder?: (region: string, fromIndex: number, toIndex: number) => void;
-  onRenameRegion?: (oldName: string, newName: string) => void;
+  onRenameRegion?: (oldName: string, newName: string) => Promise<void>;
   existingRegions?: string[];
   launching?: string | null;
 }
@@ -63,9 +63,9 @@ export function RegionSection({
     setRenameDialogOpen(true);
   };
 
-  const handleRenameConfirm = (oldName: string, newName: string) => {
+  const handleRenameConfirm = async (oldName: string, newName: string) => {
     if (onRenameRegion) {
-      onRenameRegion(oldName, newName);
+      await onRenameRegion(oldName, newName);
     }
   };
 

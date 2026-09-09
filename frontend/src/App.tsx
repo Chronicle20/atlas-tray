@@ -272,9 +272,12 @@ function App() {
         description: errorMessage,
       });
       console.error('Region rename error:', err);
-      
+
       // Reload config anyway to ensure UI is in sync
       await loadConfig();
+
+      // Re-throw so the dialog stays open and keeps the user's input
+      throw err;
     }
   };
 

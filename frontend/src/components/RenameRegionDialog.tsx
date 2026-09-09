@@ -16,7 +16,7 @@ import { useValidation } from '@/lib/validation'
 interface RenameRegionDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  onConfirm: (oldName: string, newName: string) => void
+  onConfirm: (oldName: string, newName: string) => Promise<void>
   regionName: string
   existingRegions: string[]
 }
@@ -30,18 +30,28 @@ export function RenameRegionDialog({
 }: RenameRegionDialogProps) {
   const [newName, setNewName] = useState(regionName)
   const [error, setError] = useState<string>('')
+  const [loading, setLoading] = useState(false)
   const validation = useValidation()
 
   // Reset state when dialog opens/closes
+  const resetState = () => {
+    setNewName(regionName)
+    setError('')
+  }
+
   const handleOpenChange = (isOpen: boolean) => {
-    if (isOpen) {
-      setNewName(regionName)
-      setError('')
-    } else {
-      setNewName(regionName)
-      setError('')
+    // Never dismiss while a rename is in flight
+    if (!isOpen && loading) {
+      return
     }
+    resetState()
     onOpenChange(isOpen)
+  }
+
+  // Close bypassing the in-flight guard, used once the rename has succeeded
+  const closeAfterSuccess = () => {
+    resetState()
+    onOpenChange(false)
   }
 
   const validateName = (name: string): string => {
@@ -66,17 +76,32 @@ export function RenameRegionDialog({
     return ''
   }
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
+    if (loading) {
+      return
+    }
+
     const sanitizedName = validation.sanitizeRegionName(newName)
     const validationError = validateName(sanitizedName)
-    
+
     if (validationError) {
       setError(validationError)
       return
     }
-    
-    onConfirm(regionName, sanitizedName)
-    handleOpenChange(false)
+
+    setLoading(true)
+
+    try {
+      // Close only once the rename has actually succeeded, so a failure keeps
+      // the dialog (and the user's input) on screen. The destructive toast is
+      // raised by the caller's error handler.
+      await onConfirm(regionName, sanitizedName)
+      closeAfterSuccess()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rename region')
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleInputChange = (value: string) => {
@@ -92,7 +117,7 @@ export function RenameRegionDialog({
     if (e.key === 'Enter') {
       e.preventDefault()
       handleConfirm()
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' && !loading) {
       e.preventDefault()
       handleOpenChange(false)
     }
@@ -161,14 +186,15 @@ export function RenameRegionDialog({
             type="button" 
             variant="outline" 
             onClick={() => handleOpenChange(false)}
+            disabled={loading}
           >
             Cancel
           </Button>
-          <Button 
+          <Button
             onClick={handleConfirm}
-            disabled={!isValid}
+            disabled={loading || !isValid}
           >
-            Rename Region
+            {loading ? 'Renaming...' : 'Rename Region'}
           </Button>
         </DialogFooter>
       </DialogContent>
