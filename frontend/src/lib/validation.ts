@@ -32,8 +32,8 @@ export class ValidationUtils {
       return errors
     }
 
-    // Check length limits
-    if (trimmedName.length > 100) {
+    // Check length limits (Go uses untrimmed byte length: validation.go:107)
+    if (this.byteLength(name) > 100) {
       errors.push({
         field: 'name',
         value: name,
@@ -109,20 +109,12 @@ export class ValidationUtils {
       })
     }
 
-    // Check if it has a reasonable executable extension (Windows)
-    const ext = this.getFileExtension(trimmedPath).toLowerCase()
-    const validExts = ['.exe', '.bat', '.cmd', '.com']
-    if (!validExts.includes(ext)) {
-      errors.push({
-        field: 'path',
-        value: path,
-        message: `File does not have a recognized executable extension. Expected: ${validExts.join(', ')}`,
-        code: 'INVALID_EXTENSION'
-      })
-    }
+    // Note: extension validation is intentionally omitted to match the backend.
+    // Go disables it (validation.go:181-196) because it should be a warning,
+    // not an error. Enforcing it here would reject paths the backend accepts.
 
-    // Check path length (Windows MAX_PATH limitation)
-    if (trimmedPath.length > 260) {
+    // Check path length (Windows MAX_PATH limitation, untrimmed byte length: validation.go:199)
+    if (this.byteLength(path) > 260) {
       errors.push({
         field: 'path',
         value: path,
@@ -145,8 +137,8 @@ export class ValidationUtils {
       return errors
     }
 
-    // Check length limit
-    if (args.length > 1000) {
+    // Check length limit (byte length, matching Go's len(): validation.go:268)
+    if (this.byteLength(args) > 1000) {
       errors.push({
         field: 'args',
         value: args,
@@ -184,6 +176,16 @@ export class ValidationUtils {
       }
     }
 
+    // Validate argument structure by attempting to parse (validation.go:294-297)
+    if (!this.hasValidArgumentStructure(args)) {
+      errors.push({
+        field: 'args',
+        value: args,
+        message: 'Invalid argument structure: unclosed quote in arguments',
+        code: 'INVALID_STRUCTURE'
+      })
+    }
+
     return errors
   }
 
@@ -205,8 +207,8 @@ export class ValidationUtils {
       return errors
     }
 
-    // Check length limits
-    if (trimmedRegion.length > 50) {
+    // Check length limits (Go uses untrimmed byte length: validation.go:368)
+    if (this.byteLength(region) > 50) {
       errors.push({
         field: 'region',
         value: region,
@@ -371,9 +373,35 @@ export class ValidationUtils {
     return /^[A-Za-z]:[\\\/]/.test(path) || path.startsWith('\\\\')
   }
 
-  private static getFileExtension(path: string): string {
-    const lastDot = path.lastIndexOf('.')
-    return lastDot === -1 ? '' : path.substring(lastDot)
+  // Go's len() counts UTF-8 bytes, not UTF-16 code units, so length limits are
+  // compared on the encoded byte length to stay in step with the backend.
+  private static byteLength(value: string): number {
+    return new TextEncoder().encode(value).length
+  }
+
+  // Mirrors validateArgumentStructure in validation.go:330-357
+  private static hasValidArgumentStructure(args: string): boolean {
+    let inQuotes = false
+    let escapeNext = false
+
+    for (let i = 0; i < args.length; i++) {
+      if (escapeNext) {
+        escapeNext = false
+        continue
+      }
+
+      const char = args[i]
+      if (char === '\\') {
+        const next = args[i + 1]
+        if (next === '"' || next === "'") {
+          escapeNext = true
+        }
+      } else if (char === '"' || char === "'") {
+        inQuotes = !inQuotes
+      }
+    }
+
+    return !inQuotes
   }
 
   private static hasBalancedQuotes(args: string): boolean {
