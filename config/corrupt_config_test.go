@@ -138,7 +138,15 @@ func TestConfigManager_SaveAfterSuccessfulLoad(t *testing.T) {
 		t.Errorf("Expected no load error, got %v", cm.LoadError())
 	}
 
-	cm.GetConfig().AddInstallation("EU", Installation{Name: "v92", Path: "C:\\Games\\v92\\MapleStory.exe"})
+	// GetConfig hands out a snapshot, so mutations have to go through
+	// UpdateConfigSafely to reach the manager. UpdateConfigSafely saves too.
+	err := cm.UpdateConfigSafely(func(cfg Config) error {
+		cfg.AddInstallation("EU", Installation{Name: "v92", Path: "C:\\Games\\v92\\MapleStory.exe"})
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("UpdateConfigSafely failed after a successful load: %v", err)
+	}
 
 	if err := cm.SaveConfig(); err != nil {
 		t.Fatalf("SaveConfig failed after a successful load: %v", err)

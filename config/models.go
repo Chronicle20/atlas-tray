@@ -61,6 +61,18 @@ func DefaultSettings() *Settings {
 	}
 }
 
+// clone returns a deep copy of the configuration, including the installation
+// slices. It is what lets ConfigManager hand out a snapshot instead of its live
+// map, so a caller cannot read or write shared state outside the manager's lock.
+func (c Config) clone() Config {
+	copied := make(Config, len(c))
+	for region, installations := range c {
+		copied[region] = make([]Installation, len(installations))
+		copy(copied[region], installations)
+	}
+	return copied
+}
+
 // GetInstallations returns all installations for a given region
 func (c Config) GetInstallations(region string) []Installation {
 	return c[region]

@@ -6,10 +6,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // ConfigManager handles loading, saving, and managing the configuration files
 type ConfigManager struct {
+	// mu guards every field below it. Config is a map, and every bound method
+	// on App is callable concurrently from the frontend, so an unguarded
+	// read/write pair is a fatal runtime error rather than a recoverable panic.
+	// Methods whose name ends in Locked expect the caller to already hold it.
+	mu sync.RWMutex
 	// settingsManager is the single owner of settings.json; ConfigManager
 	// delegates rather than keeping a second copy in a second format
 	settingsManager *SettingsManager
@@ -49,7 +55,12 @@ func (cm *ConfigManager) LoadSettings() error {
 		return err
 	}
 
-	cm.configPath = cm.settingsManager.GetConfigPath()
+	configPath := cm.settingsManager.GetConfigPath()
+
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
+	cm.configPath = configPath
 	return nil
 }
 
@@ -62,7 +73,16 @@ func (cm *ConfigManager) SaveSettings() error {
 // It records the outcome on the manager: only a successful load marks the
 // in-memory configuration as authoritative and therefore safe to write back.
 func (cm *ConfigManager) LoadConfig() error {
-	err := cm.loadConfig()
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
+	return cm.reloadConfigLocked()
+}
+
+// reloadConfigLocked loads the configuration and records the outcome.
+// The caller must hold cm.mu for writing.
+func (cm *ConfigManager) reloadConfigLocked() error {
+	err := cm.loadConfigLocked()
 	cm.loadErr = err
 	if err == nil {
 		cm.loaded = true
@@ -70,7 +90,9 @@ func (cm *ConfigManager) LoadConfig() error {
 	return err
 }
 
-func (cm *ConfigManager) loadConfig() error {
+// loadConfigLocked reads, migrates and validates config.json into cm.config.
+// The caller must hold cm.mu for writing.
+func (cm *ConfigManager) loadConfigLocked() error {
 	if cm.configPath == "" {
 		return fmt.Errorf("config path not set, load settings first")
 	}
@@ -106,7 +128,7 @@ func (cm *ConfigManager) loadConfig() error {
 	cm.config = *migratedConfig
 
 	// Validate the loaded configuration
-	if err := cm.validateConfig(); err != nil {
+	if err := cm.validateConfigLocked(); err != nil {
 		// If validation fails, try recovery as last resort
 		if recoveryErr := cm.recoverFromBackup(); recoveryErr != nil {
 			return fmt.Errorf("loaded configuration is invalid and recovery failed: %w (original error: %v)", recoveryErr, err)
@@ -119,7 +141,7 @@ func (cm *ConfigManager) loadConfig() error {
 		}
 
 		cm.config = *migratedConfig
-		if err := cm.validateConfig(); err != nil {
+		if err := cm.validateConfigLocked(); err != nil {
 			return fmt.Errorf("configuration is still invalid after recovery: %w", err)
 		}
 	}
@@ -129,6 +151,15 @@ func (cm *ConfigManager) loadConfig() error {
 
 // SaveConfig saves the current configuration to config.json with atomic write and versioning
 func (cm *ConfigManager) SaveConfig() error {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
+	return cm.saveConfigLocked()
+}
+
+// saveConfigLocked performs the versioned atomic write.
+// The caller must hold cm.mu for writing.
+func (cm *ConfigManager) saveConfigLocked() error {
 	if cm.configPath == "" {
 		return fmt.Errorf("config path not set")
 	}
@@ -143,7 +174,7 @@ func (cm *ConfigManager) SaveConfig() error {
 	}
 
 	// Validate configuration before saving
-	if err := cm.validateConfig(); err != nil {
+	if err := cm.validateConfigLocked(); err != nil {
 		return fmt.Errorf("configuration validation failed: %w", err)
 	}
 
@@ -176,31 +207,51 @@ func (cm *ConfigManager) SaveConfig() error {
 	return nil
 }
 
-// GetConfig returns the current configuration
+// GetConfig returns a snapshot of the current configuration. The manager's own
+// map is never handed out: Config is a map and its mutating methods have value
+// receivers, so a caller holding the live map could read or write it long after
+// the manager's lock was released, which is exactly the race the lock exists to
+// prevent. Callers that need to change the configuration must go through
+// UpdateConfigSafely.
 func (cm *ConfigManager) GetConfig() Config {
-	return cm.config
+	cm.mu.RLock()
+	defer cm.mu.RUnlock()
+
+	return cm.config.clone()
 }
 
 // IsLoaded reports whether the configuration on disk has been successfully
 // loaded (or written) by this manager
 func (cm *ConfigManager) IsLoaded() bool {
+	cm.mu.RLock()
+	defer cm.mu.RUnlock()
+
 	return cm.loaded
 }
 
 // LoadError returns the last configuration load failure, or nil if the
 // configuration loaded successfully
 func (cm *ConfigManager) LoadError() error {
+	cm.mu.RLock()
+	defer cm.mu.RUnlock()
+
 	return cm.loadErr
 }
 
-// GetSettings returns the current settings
+// GetSettings returns a copy of the current settings. As with GetConfig the
+// settings manager's own value is never shared, so mutating the result has no
+// effect on the manager.
 func (cm *ConfigManager) GetSettings() *Settings {
-	return cm.settingsManager.settings
+	settings := cm.settingsManager.GetSettings()
+	return &settings
 }
 
 // SetConfigPath updates the config file path in settings
 func (cm *ConfigManager) SetConfigPath(path string) error {
+	cm.mu.Lock()
 	cm.configPath = path
+	cm.mu.Unlock()
+
 	return cm.settingsManager.SetConfigPath(path)
 }
 
@@ -232,8 +283,9 @@ func getDefaultConfigPath() (string, error) {
 	return filepath.Join(appData, "MapleLauncher", "config.json"), nil
 }
 
-// validateConfig validates the current configuration structure
-func (cm *ConfigManager) validateConfig() error {
+// validateConfigLocked validates the current configuration structure.
+// The caller must hold cm.mu.
+func (cm *ConfigManager) validateConfigLocked() error {
 	var errors []string
 
 	// Check for valid regions and installations
@@ -303,7 +355,8 @@ func (cm *ConfigManager) validateConfigData(data []byte) error {
 	return nil
 }
 
-// createBackup creates a backup of the existing config file
+// createBackup creates a backup of the existing config file.
+// The caller must hold cm.mu.
 func (cm *ConfigManager) createBackup() error {
 	if _, err := os.Stat(cm.configPath); os.IsNotExist(err) {
 		// No existing file to backup
@@ -332,7 +385,8 @@ func (cm *ConfigManager) createBackup() error {
 	return nil
 }
 
-// atomicWriteConfig performs an atomic write of the configuration
+// atomicWriteConfig performs an atomic write of the configuration.
+// The caller must hold cm.mu.
 func (cm *ConfigManager) atomicWriteConfig() error {
 	data, err := json.MarshalIndent(cm.config, "", "  ")
 	if err != nil {
@@ -360,7 +414,8 @@ func (cm *ConfigManager) atomicWriteConfig() error {
 	return nil
 }
 
-// atomicWriteVersionedConfig performs an atomic write of the versioned configuration
+// atomicWriteVersionedConfig performs an atomic write of the versioned configuration.
+// The caller must hold cm.mu.
 func (cm *ConfigManager) atomicWriteVersionedConfig(migrationManager *MigrationManager) error {
 	// Write to temporary file first using migration manager
 	tempPath := cm.configPath + ".tmp"
@@ -423,7 +478,8 @@ func (cm *ConfigManager) validateTempFile(tempPath string) error {
 	return nil
 }
 
-// recoverFromBackup attempts to restore the configuration from a backup file
+// recoverFromBackup attempts to restore the configuration from a backup file.
+// The caller must hold cm.mu.
 func (cm *ConfigManager) recoverFromBackup() error {
 	backupPath := cm.configPath + ".backup"
 
@@ -449,22 +505,28 @@ func (cm *ConfigManager) recoverFromBackup() error {
 	return nil
 }
 
-// GetConfigWithValidation returns the configuration after validating it
+// GetConfigWithValidation returns a snapshot of the configuration after
+// validating it. As with GetConfig the result is a copy, never the live map.
 func (cm *ConfigManager) GetConfigWithValidation() (Config, error) {
-	if err := cm.validateConfig(); err != nil {
+	cm.mu.RLock()
+	defer cm.mu.RUnlock()
+
+	if err := cm.validateConfigLocked(); err != nil {
 		return nil, err
 	}
-	return cm.config, nil
+	return cm.config.clone(), nil
 }
 
-// UpdateConfigSafely performs a safe update of the configuration with rollback capability
+// UpdateConfigSafely performs a safe update of the configuration with rollback
+// capability. The update function runs against the manager's live map while the
+// write lock is held, so it must not retain the map or call back into the
+// manager.
 func (cm *ConfigManager) UpdateConfigSafely(updateFunc func(Config) error) error {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
 	// Create a backup of the current config
-	originalConfig := make(Config)
-	for region, installations := range cm.config {
-		originalConfig[region] = make([]Installation, len(installations))
-		copy(originalConfig[region], installations)
-	}
+	originalConfig := cm.config.clone()
 
 	// Apply the update
 	if err := updateFunc(cm.config); err != nil {
@@ -474,14 +536,14 @@ func (cm *ConfigManager) UpdateConfigSafely(updateFunc func(Config) error) error
 	}
 
 	// Validate the updated configuration
-	if err := cm.validateConfig(); err != nil {
+	if err := cm.validateConfigLocked(); err != nil {
 		// Rollback on validation failure
 		cm.config = originalConfig
 		return fmt.Errorf("updated configuration is invalid, rolled back: %w", err)
 	}
 
 	// Save the updated configuration
-	if err := cm.SaveConfig(); err != nil {
+	if err := cm.saveConfigLocked(); err != nil {
 		// Rollback on save failure
 		cm.config = originalConfig
 		return fmt.Errorf("failed to save updated configuration, rolled back: %w", err)
@@ -492,21 +554,24 @@ func (cm *ConfigManager) UpdateConfigSafely(updateFunc func(Config) error) error
 
 // RepairConfig attempts to repair a corrupted configuration
 func (cm *ConfigManager) RepairConfig() error {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+
 	// Try to load the config and identify issues
-	if err := cm.LoadConfig(); err == nil {
+	if err := cm.reloadConfigLocked(); err == nil {
 		return nil // Config is fine
 	}
 
 	// Try recovery from backup first
 	if err := cm.recoverFromBackup(); err == nil {
-		return cm.LoadConfig()
+		return cm.reloadConfigLocked()
 	}
 
 	// If backup recovery fails, create a new empty config. This is the one place
 	// where replacing an unreadable file is the intent rather than a bug.
 	cm.config = make(Config)
 	cm.loaded = true
-	if err := cm.SaveConfig(); err != nil {
+	if err := cm.saveConfigLocked(); err != nil {
 		return fmt.Errorf("failed to create new config file: %w", err)
 	}
 

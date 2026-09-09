@@ -149,7 +149,7 @@ func TestConfigManager_Validation(t *testing.T) {
 	}
 	cm.config.AddInstallation("TestRegion", invalidInstallation)
 
-	err := cm.validateConfig()
+	err := cm.validateConfigLocked()
 	if err == nil {
 		t.Error("Expected validation error for empty installation name")
 	}
@@ -162,7 +162,7 @@ func TestConfigManager_Validation(t *testing.T) {
 	}
 	cm.config.AddInstallation("TestRegion", invalidInstallation2)
 
-	err = cm.validateConfig()
+	err = cm.validateConfigLocked()
 	if err == nil {
 		t.Error("Expected validation error for empty installation path")
 	}
@@ -176,7 +176,7 @@ func TestConfigManager_Validation(t *testing.T) {
 	}
 	cm.config.AddInstallation("TestRegion", invalidInstallation3)
 
-	err = cm.validateConfig()
+	err = cm.validateConfigLocked()
 	if err == nil {
 		t.Error("Expected validation error for invalid icon format")
 	}
@@ -191,7 +191,7 @@ func TestConfigManager_Validation(t *testing.T) {
 	}
 	cm.config.AddInstallation("ValidRegion", validInstallation)
 
-	err = cm.validateConfig()
+	err = cm.validateConfigLocked()
 	if err != nil {
 		t.Errorf("Unexpected validation error for valid config: %v", err)
 	}

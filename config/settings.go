@@ -4,10 +4,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 )
 
 // SettingsManager provides a simplified interface for managing application settings
 type SettingsManager struct {
+	// mu guards settings. App exposes GetSettings alongside UpdateWindowState,
+	// UpdateWindowVisibility and SetMinimizeToTrayOnClose, all callable
+	// concurrently from the frontend, so the shared *Settings is read and
+	// written from several goroutines. Methods whose name ends in Locked expect
+	// the caller to already hold it.
+	mu       sync.RWMutex
 	settings *Settings
 }
 
@@ -43,6 +50,9 @@ func (sm *SettingsManager) Load() error {
 		return fmt.Errorf("settings migration failed: %w", err)
 	}
 
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
 	sm.settings = migratedSettings
 
 	// Set default config path if empty
@@ -56,7 +66,7 @@ func (sm *SettingsManager) Load() error {
 
 	// Persist defaults for a first run so the file exists from the outset
 	if !settingsFileExists {
-		return sm.Save()
+		return sm.saveLocked()
 	}
 
 	return nil
@@ -65,6 +75,17 @@ func (sm *SettingsManager) Load() error {
 // Save saves the current settings to the default settings path in the versioned
 // wrapper format
 func (sm *SettingsManager) Save() error {
+	// Take the write lock even though nothing here mutates settings: two
+	// concurrent saves would otherwise write settings.json at the same time and
+	// could interleave into a truncated file.
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	return sm.saveLocked()
+}
+
+// saveLocked writes settings.json. The caller must hold sm.mu.
+func (sm *SettingsManager) saveLocked() error {
 	settingsPath, err := getSettingsPath()
 	if err != nil {
 		return fmt.Errorf("failed to get settings path: %w", err)
@@ -86,53 +107,80 @@ func (sm *SettingsManager) Save() error {
 
 // GetConfigPath returns the current configuration file path
 func (sm *SettingsManager) GetConfigPath() string {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
 	return sm.settings.ConfigPath
 }
 
 // SetConfigPath updates the configuration file path and saves settings
 func (sm *SettingsManager) SetConfigPath(path string) error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
 	sm.settings.ConfigPath = path
-	return sm.Save()
+	return sm.saveLocked()
 }
 
 // GetWindowState returns the current window state
 func (sm *SettingsManager) GetWindowState() WindowState {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
 	return sm.settings.Window
 }
 
 // UpdateWindowState updates the window state and saves settings
 func (sm *SettingsManager) UpdateWindowState(x, y, width, height int) error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
 	sm.settings.Window.X = x
 	sm.settings.Window.Y = y
 	sm.settings.Window.Width = width
 	sm.settings.Window.Height = height
-	return sm.Save()
+	return sm.saveLocked()
 }
 
 // UpdateWindowVisibility updates the window visibility state and saves settings
 func (sm *SettingsManager) UpdateWindowVisibility(visible bool) error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
 	sm.settings.Window.Visible = visible
-	return sm.Save()
+	return sm.saveLocked()
 }
 
 // GetMinimizeToTrayOnClose returns whether the application should minimize to tray on close
 func (sm *SettingsManager) GetMinimizeToTrayOnClose() bool {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
 	return sm.settings.MinimizeToTrayOnClose
 }
 
 // SetMinimizeToTrayOnClose updates the minimize to tray setting and saves
 func (sm *SettingsManager) SetMinimizeToTrayOnClose(minimize bool) error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
 	sm.settings.MinimizeToTrayOnClose = minimize
-	return sm.Save()
+	return sm.saveLocked()
 }
 
 // GetSettings returns a copy of the current settings
 func (sm *SettingsManager) GetSettings() Settings {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
 	return *sm.settings
 }
 
 // ValidateSettings validates the current settings and returns any issues
 func (sm *SettingsManager) ValidateSettings() []error {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
 	var errors []error
 
 	// Validate config path
@@ -163,6 +211,9 @@ func (sm *SettingsManager) ValidateSettings() []error {
 
 // Reset resets settings to defaults and saves them
 func (sm *SettingsManager) Reset() error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
 	sm.settings = DefaultSettings()
 
 	// Set default config path
@@ -172,5 +223,5 @@ func (sm *SettingsManager) Reset() error {
 	}
 	sm.settings.ConfigPath = defaultConfigPath
 
-	return sm.Save()
+	return sm.saveLocked()
 }
