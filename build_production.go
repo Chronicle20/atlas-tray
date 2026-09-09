@@ -29,6 +29,14 @@ func createAppWithBuildOptions(appService *App) *application.App {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
+		// This is the Windows counterpart of the Mac option above, and it is the
+		// one that matters for our only target platform. Without it,
+		// unregisterWindow (application_windows.go:341) posts a quit message as
+		// soon as the last window closes, so closing the launcher window would
+		// exit the process instead of leaving it running in the tray.
+		Windows: application.WindowsOptions{
+			DisableQuitOnLastWindowClosed: true,
+		},
 		// Production-specific optimizations
 		Logger: nil, // Disable debug logging
 	})
