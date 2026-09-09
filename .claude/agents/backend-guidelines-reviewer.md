@@ -55,7 +55,15 @@ go test -tags=dev ./... -count=1
 
 The `-tags=dev` flag is mandatory; without it you will get spurious embed failures unrelated to the change. If a package fails only under the combined run, re-run it alone before recording a failure — CI runs packages sequentially for this reason, and a test that only passes in isolation is itself a finding (record it as GO-15).
 
-If build or tests fail, the audit overall status is automatically `fail`. Record the errors and DO NOT proceed to Phase 3.
+Run each package separately — `./config/`, `./launcher/`, `./validation/`, `./icons/`. A combined `go test ./...` fails spuriously because of the tracked `APPDATA` isolation defect, and that is not a finding against the change under review.
+
+If build or tests fail **for a reason attributable to the code**, the audit overall status is automatically `fail`. Record the errors and DO NOT proceed to Phase 3.
+
+**Exception — missing native toolchain.** On a Linux/WSL host without `pkg-config` and the GTK/webkit headers, the root package (`app.go`, `main.go`) and `tray/` cannot build:
+```
+exec: "pkg-config": executable file not found in $PATH
+```
+That is a missing prerequisite, not a code defect. Record the build as `blocked` for those two packages, state it plainly, and **proceed to Phase 3** for every package that does build. Do not let it gate the whole audit — an earlier run reported FAIL on this basis and never executed the checklist at all, which is the outcome this exception exists to prevent.
 
 **You are running on Linux/WSL.** Windows-tagged code and tests did not execute. Every finding about tray, window state, win32 icon extraction, or process launching is a static-analysis finding only. Record what could not be verified in the "Unverifiable on this host" section; never state that Windows behavior works.
 
