@@ -188,3 +188,33 @@ func TestTrayManagerStateManagement(t *testing.T) {
 	trayManager.Cleanup()
 	trayManager.Cleanup()
 }
+
+// TestTrayIconIsWindowsCompatible guards the embedded system tray icon against
+// the format that crashed the app on Windows.
+//
+// Wails hands the raw bytes of this asset to w32.CreateSmallHIconFromImage
+// (systemtray_windows.go:245), which passes them straight to the Win32
+// CreateIconFromResourceEx. That API takes the resource bits of a SINGLE
+// image - it does not accept a complete .ico file with its ICONDIR header and
+// directory entries. On failure Wails calls lo.Must, which panics; the panic is
+// caught by handlePanic and turned into os.Exit(1), so the process dies at
+// startup with no window, no tray icon, and no message.
+//
+// A bare PNG is the format that path is built for - Wails' own tray icons
+// (pkg/icons/systray-light.png) are PNGs.
+func TestTrayIconIsWindowsCompatible(t *testing.T) {
+	if len(trayIcon) < 8 {
+		t.Fatalf("embedded tray icon is empty or truncated: %d bytes", len(trayIcon))
+	}
+
+	if isICO(trayIcon) {
+		t.Fatal(
+			"embedded tray icon is an .ico file; CreateIconFromResourceEx rejects " +
+				"a full .ico container, and Wails turns that rejection into os.Exit(1)",
+		)
+	}
+
+	if !isPNG(trayIcon) {
+		t.Fatalf("embedded tray icon is not a PNG; first 8 bytes: % x", trayIcon[:8])
+	}
+}

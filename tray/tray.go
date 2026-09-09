@@ -8,10 +8,27 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// Embed the tray icon
+// Embed the tray icon.
 //
-//go:embed icon.ico
+// This MUST be a bare PNG, not an .ico file. Wails passes these bytes straight
+// to the Win32 CreateIconFromResourceEx (w32/icon.go:63), which takes the
+// resource bits of a single image and rejects a complete .ico container. Wails
+// wraps that call in lo.Must, so a rejection panics, and its panic handler
+// turns the panic into os.Exit(1) - the app dies at startup with no window, no
+// tray icon and no message. See TestTrayIconIsWindowsCompatible.
+//
+//go:embed icon.png
 var trayIcon []byte
+
+// isPNG reports whether data carries the PNG file signature.
+func isPNG(data []byte) bool {
+	return len(data) >= 4 && string(data[:4]) == "\x89PNG"
+}
+
+// isICO reports whether data carries the ICO file signature.
+func isICO(data []byte) bool {
+	return len(data) >= 4 && string(data[:4]) == "\x00\x00\x01\x00"
+}
 
 // TrayManager manages the system tray functionality
 type TrayManager struct {
@@ -45,6 +62,16 @@ func NewTrayManager(app *application.App, mainWindow *application.WebviewWindow)
 // Initialize sets up the system tray with icon and basic functionality
 func (t *TrayManager) Initialize() error {
 	log.Println("Initializing system tray...")
+
+	// Reject an icon Wails cannot convert BEFORE handing it over. Wails calls
+	// lo.Must on the conversion and its panic handler exits the process, so a
+	// bad icon here is unrecoverable at runtime - refusing it up front turns a
+	// silent death into a tray failure the caller can report.
+	if !isPNG(trayIcon) {
+		return fmt.Errorf(
+			"embedded tray icon must be a PNG; Wails cannot convert this format and will terminate the process",
+		)
+	}
 
 	// Create system tray
 	t.systemTray = t.app.SystemTray.New()
