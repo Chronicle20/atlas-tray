@@ -178,7 +178,7 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 	if installation.Args != "" {
 		args, err := parseArguments(installation.Args)
 		if err != nil {
-			return "", fmt.Errorf("%s: %s", LaunchErrorInvalidArguments.String(), fmt.Sprintf("Failed to parse arguments '%s': %v", installation.Args, err))
+			return "", fmt.Errorf("%s: Failed to parse arguments '%s': %w", LaunchErrorInvalidArguments.String(), installation.Args, err)
 		}
 		cmd.Args = append(cmd.Args, args...)
 	}
@@ -516,7 +516,7 @@ func (im *InstallationManager) GetInstallationIconPath(region string, installati
 	// Use the icon extractor to get the icon path
 	iconPath, err := im.iconExtractor.GetIconPath(installation.Path, installation.Icon)
 	if err != nil {
-		return "", fmt.Errorf("failed to get icon for installation '%s': %v", installation.Name, err)
+		return "", fmt.Errorf("failed to get icon for installation '%s': %w", installation.Name, err)
 	}
 
 	return iconPath, nil
@@ -542,7 +542,7 @@ func (im *InstallationManager) GetInstallationIcon(region string, installationIn
 	// Use the icon extractor to get the icon
 	result, err := im.iconExtractor.GetIcon(installation.Path, installation.Icon)
 	if err != nil {
-		return nil, fmt.Errorf("failed to extract icon for installation '%s': %v", installation.Name, err)
+		return nil, fmt.Errorf("failed to extract icon for installation '%s': %w", installation.Name, err)
 	}
 
 	return result, nil
@@ -613,7 +613,7 @@ func (im *InstallationManager) TerminateAllInstancesForInstallation(region, inst
 	for processID, process := range processes {
 		if process.Status == ProcessStatusRunning {
 			if err := im.TerminateProcess(processID); err != nil {
-				errors = append(errors, fmt.Errorf("failed to terminate process %s: %v", processID, err))
+				errors = append(errors, fmt.Errorf("failed to terminate process %s: %w", processID, err))
 			}
 		}
 	}

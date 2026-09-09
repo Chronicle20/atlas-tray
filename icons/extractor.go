@@ -96,7 +96,7 @@ func (e *IconExtractor) GetIconPath(executablePath, customIconPath string) (stri
 
 	// Save to cache
 	if err := e.saveIconToCache(result.Icon, cachedPath); err != nil {
-		return "", fmt.Errorf("failed to cache icon: %v", err)
+		return "", fmt.Errorf("failed to cache icon: %w", err)
 	}
 
 	return cachedPath, nil
@@ -106,7 +106,7 @@ func (e *IconExtractor) GetIconPath(executablePath, customIconPath string) (stri
 func (e *IconExtractor) loadCustomIcon(iconPath string) (image.Image, error) {
 	file, err := os.Open(iconPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open custom icon: %v", err)
+		return nil, fmt.Errorf("failed to open custom icon: %w", err)
 	}
 	defer file.Close()
 
@@ -114,7 +114,7 @@ func (e *IconExtractor) loadCustomIcon(iconPath string) (image.Image, error) {
 	if filepath.Ext(iconPath) == ".png" {
 		img, err := png.Decode(file)
 		if err != nil {
-			return nil, fmt.Errorf("failed to decode PNG icon: %v", err)
+			return nil, fmt.Errorf("failed to decode PNG icon: %w", err)
 		}
 		return img, nil
 	}
@@ -122,7 +122,7 @@ func (e *IconExtractor) loadCustomIcon(iconPath string) (image.Image, error) {
 	// Try generic image decode for other formats
 	img, _, err := image.Decode(file)
 	if err != nil {
-		return nil, fmt.Errorf("failed to decode image: %v", err)
+		return nil, fmt.Errorf("failed to decode image: %w", err)
 	}
 
 	return img, nil
@@ -133,7 +133,7 @@ func (e *IconExtractor) loadCustomIcon(iconPath string) (image.Image, error) {
 func (e *IconExtractor) SaveCustomIcon(iconData []byte, filename string) (string, error) {
 	// Ensure custom icons directory exists
 	if err := os.MkdirAll(e.customIconsDir, 0755); err != nil {
-		return "", fmt.Errorf("failed to create custom icons directory: %v", err)
+		return "", fmt.Errorf("failed to create custom icons directory: %w", err)
 	}
 
 	// Ensure filename has .png extension
@@ -147,13 +147,13 @@ func (e *IconExtractor) SaveCustomIcon(iconData []byte, filename string) (string
 	// Create the file
 	file, err := os.Create(iconPath)
 	if err != nil {
-		return "", fmt.Errorf("failed to create custom icon file: %v", err)
+		return "", fmt.Errorf("failed to create custom icon file: %w", err)
 	}
 	defer file.Close()
 
 	// Write the icon data
 	if _, err := file.Write(iconData); err != nil {
-		return "", fmt.Errorf("failed to write custom icon data: %v", err)
+		return "", fmt.Errorf("failed to write custom icon data: %w", err)
 	}
 
 	return iconPath, nil
@@ -165,7 +165,7 @@ func (e *IconExtractor) ValidateCustomIcon(iconData []byte) error {
 	reader := bytes.NewReader(iconData)
 	_, _, err := image.Decode(reader)
 	if err != nil {
-		return fmt.Errorf("invalid image data: %v", err)
+		return fmt.Errorf("invalid image data: %w", err)
 	}
 
 	// Check if it's specifically a PNG by looking at the header
@@ -255,19 +255,19 @@ func (e *IconExtractor) getCachedIconPath(executablePath string) string {
 func (e *IconExtractor) saveIconToCache(icon image.Image, cachePath string) error {
 	// Ensure cache directory exists
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0755); err != nil {
-		return fmt.Errorf("failed to create cache directory: %v", err)
+		return fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
 	// Create cache file
 	file, err := os.Create(cachePath)
 	if err != nil {
-		return fmt.Errorf("failed to create cache file: %v", err)
+		return fmt.Errorf("failed to create cache file: %w", err)
 	}
 	defer file.Close()
 
 	// Encode as PNG
 	if err := png.Encode(file, icon); err != nil {
-		return fmt.Errorf("failed to encode icon as PNG: %v", err)
+		return fmt.Errorf("failed to encode icon as PNG: %w", err)
 	}
 
 	return nil
@@ -319,7 +319,7 @@ func parseICO(data []byte) ([]image.Image, error) {
 
 	var iconDir ICONDIR
 	if err := binary.Read(reader, binary.LittleEndian, &iconDir); err != nil {
-		return nil, fmt.Errorf("failed to read ICONDIR: %v", err)
+		return nil, fmt.Errorf("failed to read ICONDIR: %w", err)
 	}
 
 	if iconDir.Type != 1 {
@@ -332,7 +332,7 @@ func parseICO(data []byte) ([]image.Image, error) {
 	for i := uint16(0); i < iconDir.Count; i++ {
 		var entry ICONDIRENTRY
 		if err := binary.Read(reader, binary.LittleEndian, &entry); err != nil {
-			return nil, fmt.Errorf("failed to read icon entry %d: %v", i, err)
+			return nil, fmt.Errorf("failed to read icon entry %d: %w", i, err)
 		}
 
 		// Extract icon data

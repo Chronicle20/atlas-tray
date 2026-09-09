@@ -367,14 +367,14 @@ func (a *App) UploadCustomIcon(base64Data string, filename string) (string, erro
 	// Decode base64 data
 	iconData, err := base64.StdEncoding.DecodeString(base64Data)
 	if err != nil {
-		return "", fmt.Errorf("failed to decode base64 icon data: %v", err)
+		return "", fmt.Errorf("failed to decode base64 icon data: %w", err)
 	}
 
 	iconExtractor := a.installationManager.GetIconExtractor()
 
 	// Validate the icon data
 	if err := iconExtractor.ValidateCustomIcon(iconData); err != nil {
-		return "", fmt.Errorf("invalid icon data: %v", err)
+		return "", fmt.Errorf("invalid icon data: %w", err)
 	}
 
 	// Generate unique filename if not provided
@@ -385,7 +385,7 @@ func (a *App) UploadCustomIcon(base64Data string, filename string) (string, erro
 	// Save the custom icon
 	iconPath, err := iconExtractor.SaveCustomIcon(iconData, filename)
 	if err != nil {
-		return "", fmt.Errorf("failed to save custom icon: %v", err)
+		return "", fmt.Errorf("failed to save custom icon: %w", err)
 	}
 
 	log.Printf("Custom icon saved to: %s", iconPath)
@@ -401,7 +401,7 @@ func (a *App) DeleteCustomIcon(iconPath string) error {
 	iconExtractor := a.installationManager.GetIconExtractor()
 
 	if err := iconExtractor.DeleteCustomIcon(iconPath); err != nil {
-		return fmt.Errorf("failed to delete custom icon: %v", err)
+		return fmt.Errorf("failed to delete custom icon: %w", err)
 	}
 
 	log.Printf("Custom icon deleted: %s", iconPath)
@@ -417,7 +417,7 @@ func (a *App) ValidateCustomIcon(base64Data string) error {
 	// Decode base64 data
 	iconData, err := base64.StdEncoding.DecodeString(base64Data)
 	if err != nil {
-		return fmt.Errorf("failed to decode base64 icon data: %v", err)
+		return fmt.Errorf("failed to decode base64 icon data: %w", err)
 	}
 
 	iconExtractor := a.installationManager.GetIconExtractor()
@@ -848,7 +848,7 @@ func (a *App) OpenFilePickerDialog() (string, error) {
 	path, err := dialog.PromptForSingleSelection()
 	if err != nil {
 		log.Printf("File picker dialog error: %v", err)
-		return "", fmt.Errorf("failed to open file picker: %v", err)
+		return "", fmt.Errorf("failed to open file picker: %w", err)
 	}
 
 	if path == "" {
