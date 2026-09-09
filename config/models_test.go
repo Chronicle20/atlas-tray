@@ -277,3 +277,117 @@ func TestMoveInstallationInvalid(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateReorderIndices(t *testing.T) {
+	tests := []struct {
+		name      string
+		region    string
+		fromIndex int
+		toIndex   int
+		wantErr   bool
+	}{
+		{"valid move", "NA", 0, 2, false},
+		{"same index is valid (no-op)", "NA", 1, 1, false},
+		{"region not found", "EU", 0, 1, true},
+		{"fromIndex negative", "NA", -1, 1, true},
+		{"fromIndex out of range", "NA", 3, 1, true},
+		{"toIndex negative", "NA", 1, -1, true},
+		{"toIndex out of range", "NA", 1, 3, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := make(Config)
+			for _, name := range []string{"A", "B", "C"} {
+				cfg.AddInstallation("NA", Installation{Name: name, Path: "C:\\Games\\" + name + ".exe"})
+			}
+
+			err := cfg.ValidateReorderIndices(tt.region, tt.fromIndex, tt.toIndex)
+			if tt.wantErr && err == nil {
+				t.Errorf("expected an error, got nil")
+			}
+			if !tt.wantErr && err != nil {
+				t.Errorf("expected no error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestValidateInstallationNameUnique(t *testing.T) {
+	tests := []struct {
+		name         string
+		region       string
+		checkName    string
+		excludeIndex int
+		wantErr      bool
+	}{
+		{"unique name is valid", "NA", "New Name", -1, false},
+		{"exact duplicate rejected", "NA", "v90", -1, true},
+		{"case-insensitive duplicate rejected", "NA", "  V90  ", -1, true},
+		{"duplicate excluded by index is valid", "NA", "v90", 0, false},
+		{"duplicate not excluded by a different index", "NA", "v90", 1, true},
+		{"region with no installations is always valid", "EU", "v90", -1, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := make(Config)
+			cfg.AddInstallation("NA", Installation{Name: "v90", Path: "C:\\Games\\v90.exe"})
+			cfg.AddInstallation("NA", Installation{Name: "v97", Path: "C:\\Games\\v97.exe"})
+
+			err := cfg.ValidateInstallationNameUnique(tt.region, tt.checkName, tt.excludeIndex)
+			if tt.wantErr && err == nil {
+				t.Errorf("expected an error, got nil")
+			}
+			if !tt.wantErr && err != nil {
+				t.Errorf("expected no error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestValidateRenameRegionAndIsSameRegionName(t *testing.T) {
+	tests := []struct {
+		name    string
+		oldName string
+		newName string
+		wantErr bool
+	}{
+		{"rename to unused name is valid", "NA", "NA2", false},
+		{"same name (exact) is a valid no-op", "NA", "NA", false},
+		{"same name (case/whitespace) is a valid no-op", "NA", "  na  ", false},
+		{"old region not found", "EU", "EU2", true},
+		{"new name collides with another existing region", "NA", "KMS", true},
+		{"new name collides case-insensitively", "NA", "kms", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := make(Config)
+			cfg.AddInstallation("NA", Installation{Name: "v90", Path: "C:\\Games\\v90.exe"})
+			cfg.AddInstallation("KMS", Installation{Name: "v90", Path: "C:\\Games\\v90.exe"})
+
+			err := cfg.ValidateRenameRegion(tt.oldName, tt.newName)
+			if tt.wantErr && err == nil {
+				t.Errorf("expected an error, got nil")
+			}
+			if !tt.wantErr && err != nil {
+				t.Errorf("expected no error, got %v", err)
+			}
+		})
+	}
+}
+
+func TestIsSameRegionName(t *testing.T) {
+	cfg := make(Config)
+
+	if !cfg.IsSameRegionName("NA", "na") {
+		t.Error("expected case-insensitive match to be true")
+	}
+	if !cfg.IsSameRegionName(" NA ", "NA") {
+		t.Error("expected trimmed match to be true")
+	}
+	if cfg.IsSameRegionName("NA", "EU") {
+		t.Error("expected different names to be false")
+	}
+}

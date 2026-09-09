@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	"github.com/Chronicle20/atlas-tray/config"
@@ -483,16 +482,8 @@ func (a *App) RetryFailedProcess(processID string) (string, error) {
 
 	// Find the installation index for retry
 	region := process.Region
-	installations := a.installationManager.GetInstallations(region)
-	installationIndex := -1
-	for i, inst := range installations {
-		if inst.Name == process.Installation.Name && inst.Path == process.Installation.Path {
-			installationIndex = i
-			break
-		}
-	}
-
-	if installationIndex == -1 {
+	installationIndex, found := a.installationManager.FindInstallationIndex(region, process.Installation.Name, process.Installation.Path)
+	if !found {
 		return "", fmt.Errorf("installation not found for retry")
 	}
 
@@ -514,18 +505,8 @@ func (a *App) ReorderInstallationsInRegion(region string, fromIndex int, toIndex
 
 	// Use UpdateConfigSafely to perform atomic reordering with rollback capability
 	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
-		installations, exists := cfg[region]
-		if !exists {
-			return fmt.Errorf("region '%s' not found", region)
-		}
-
-		// Validate indices
-		if fromIndex < 0 || fromIndex >= len(installations) {
-			return fmt.Errorf("fromIndex %d is out of bounds (region '%s' has %d installations)", fromIndex, region, len(installations))
-		}
-
-		if toIndex < 0 || toIndex >= len(installations) {
-			return fmt.Errorf("toIndex %d is out of bounds (region '%s' has %d installations)", toIndex, region, len(installations))
+		if err := cfg.ValidateReorderIndices(region, fromIndex, toIndex); err != nil {
+			return err
 		}
 
 		// If indices are the same, no reordering needed
@@ -586,22 +567,12 @@ func (a *App) RenameRegion(oldName string, newName string) error {
 
 	// Use UpdateConfigSafely to perform atomic renaming with rollback capability
 	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
-		_, exists := cfg[sanitizedOldName]
-		if !exists {
-			return fmt.Errorf("region '%s' not found", sanitizedOldName)
-		}
-
-		// Check if new name already exists (unless it's the same as the old name, case-insensitive)
-		if strings.ToLower(strings.TrimSpace(sanitizedOldName)) != strings.ToLower(strings.TrimSpace(sanitizedNewName)) {
-			for existingRegion := range cfg {
-				if strings.ToLower(strings.TrimSpace(existingRegion)) == strings.ToLower(strings.TrimSpace(sanitizedNewName)) {
-					return fmt.Errorf("region '%s' already exists", sanitizedNewName)
-				}
-			}
+		if err := cfg.ValidateRenameRegion(sanitizedOldName, sanitizedNewName); err != nil {
+			return err
 		}
 
 		// If names are the same, no renaming needed
-		if strings.ToLower(strings.TrimSpace(sanitizedOldName)) == strings.ToLower(strings.TrimSpace(sanitizedNewName)) {
+		if cfg.IsSameRegionName(sanitizedOldName, sanitizedNewName) {
 			return nil
 		}
 
@@ -674,12 +645,8 @@ func (a *App) AddInstallation(region string, installation config.Installation) e
 	// Use UpdateConfigSafely to perform atomic addition with rollback capability
 	err := a.configManager.UpdateConfigSafely(func(cfg config.Config) error {
 		// Check if installation name already exists in the region (case-insensitive)
-		if installations, exists := cfg[sanitizedRegion]; exists {
-			for _, existing := range installations {
-				if strings.ToLower(strings.TrimSpace(existing.Name)) == strings.ToLower(strings.TrimSpace(sanitizedInstallation.Name)) {
-					return fmt.Errorf("installation '%s' already exists in region '%s'", sanitizedInstallation.Name, sanitizedRegion)
-				}
-			}
+		if err := cfg.ValidateInstallationNameUnique(sanitizedRegion, sanitizedInstallation.Name, -1); err != nil {
+			return err
 		}
 
 		// Use the existing AddInstallation method from Config model
@@ -742,10 +709,8 @@ func (a *App) UpdateInstallation(region string, installationIndex int, installat
 		}
 
 		// Check if installation name already exists in the region (excluding current index, case-insensitive)
-		for i, existing := range installations {
-			if i != installationIndex && strings.ToLower(strings.TrimSpace(existing.Name)) == strings.ToLower(strings.TrimSpace(sanitizedInstallation.Name)) {
-				return fmt.Errorf("installation '%s' already exists in region '%s'", sanitizedInstallation.Name, sanitizedRegion)
-			}
+		if err := cfg.ValidateInstallationNameUnique(sanitizedRegion, sanitizedInstallation.Name, installationIndex); err != nil {
+			return err
 		}
 
 		// Use the existing UpdateInstallation method from Config model

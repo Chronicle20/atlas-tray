@@ -421,6 +421,28 @@ func (im *InstallationManager) GetInstallations(region string) []config.Installa
 	return im.config.GetInstallations(region)
 }
 
+// FindInstallationIndex returns the index of the installation in region whose
+// name and path match, or -1 and false if none does. Used to relocate a
+// failed process's installation for retry, since a Process snapshot carries
+// a copy of the installation rather than a live index into the config.
+func (im *InstallationManager) FindInstallationIndex(region, name, path string) (int, bool) {
+	im.configLock.RLock()
+	defer im.configLock.RUnlock()
+
+	installations, exists := im.config[region]
+	if !exists {
+		return -1, false
+	}
+
+	for i, inst := range installations {
+		if inst.Name == name && inst.Path == path {
+			return i, true
+		}
+	}
+
+	return -1, false
+}
+
 // GetRegions returns all available regions
 func (im *InstallationManager) GetRegions() []string {
 	im.configLock.RLock()

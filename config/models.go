@@ -1,5 +1,10 @@
 package config
 
+import (
+	"fmt"
+	"strings"
+)
+
 // Current configuration schema version
 const (
 	CurrentConfigVersion   = 1
@@ -127,6 +132,79 @@ func (c Config) RenameRegion(oldName, newName string) {
 		c[newName] = installations
 		delete(c, oldName)
 	}
+}
+
+// IsSameRegionName reports whether a and b name the same region under this
+// config's case-insensitive, trimmed region-name comparison.
+func (c Config) IsSameRegionName(a, b string) bool {
+	return strings.ToLower(strings.TrimSpace(a)) == strings.ToLower(strings.TrimSpace(b))
+}
+
+// ValidateRenameRegion checks that oldName exists and, if newName differs
+// from oldName (case-insensitive, trimmed), that newName does not already
+// name another region. Returns nil, including when the rename would be a
+// same-name no-op; callers should use IsSameRegionName to decide whether to
+// skip the mutation.
+func (c Config) ValidateRenameRegion(oldName, newName string) error {
+	if _, exists := c[oldName]; !exists {
+		return fmt.Errorf("region '%s' not found", oldName)
+	}
+
+	if c.IsSameRegionName(oldName, newName) {
+		return nil
+	}
+
+	for existingRegion := range c {
+		if c.IsSameRegionName(existingRegion, newName) {
+			return fmt.Errorf("region '%s' already exists", newName)
+		}
+	}
+
+	return nil
+}
+
+// ValidateInstallationNameUnique checks that name does not already exist in
+// region (case-insensitive, trimmed), ignoring the installation at
+// excludeIndex. Pass excludeIndex -1 to check every installation in the
+// region, e.g. when adding a new one.
+func (c Config) ValidateInstallationNameUnique(region, name string, excludeIndex int) error {
+	installations, exists := c[region]
+	if !exists {
+		return nil
+	}
+
+	normalized := strings.ToLower(strings.TrimSpace(name))
+	for i, existing := range installations {
+		if i == excludeIndex {
+			continue
+		}
+		if strings.ToLower(strings.TrimSpace(existing.Name)) == normalized {
+			return fmt.Errorf("installation '%s' already exists in region '%s'", name, region)
+		}
+	}
+
+	return nil
+}
+
+// ValidateReorderIndices checks that fromIndex and toIndex are valid indices
+// for a MoveInstallation reorder within region, returning a descriptive
+// error if not. It does not itself perform the move - MoveInstallation
+// already no-ops on an equal fromIndex/toIndex.
+func (c Config) ValidateReorderIndices(region string, fromIndex, toIndex int) error {
+	installations, exists := c[region]
+	if !exists {
+		return fmt.Errorf("region '%s' not found", region)
+	}
+
+	if fromIndex < 0 || fromIndex >= len(installations) {
+		return fmt.Errorf("fromIndex %d is out of bounds (region '%s' has %d installations)", fromIndex, region, len(installations))
+	}
+
+	if toIndex < 0 || toIndex >= len(installations) {
+		return fmt.Errorf("toIndex %d is out of bounds (region '%s' has %d installations)", toIndex, region, len(installations))
+	}
+
+	return nil
 }
 
 // MoveInstallation moves an installation within a region (for drag-and-drop reordering)

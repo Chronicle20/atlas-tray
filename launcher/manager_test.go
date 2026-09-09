@@ -156,6 +156,43 @@ func TestUpdateConfig(t *testing.T) {
 	}
 }
 
+func TestFindInstallationIndex(t *testing.T) {
+	testConfig := make(config.Config)
+	testConfig["NA"] = []config.Installation{
+		{Name: "v90", Path: "C:\\Games\\v90.exe"},
+		{Name: "v97", Path: "C:\\Games\\v97.exe"},
+	}
+
+	manager := NewInstallationManager(testConfig)
+
+	tests := []struct {
+		name      string
+		region    string
+		instName  string
+		instPath  string
+		wantIndex int
+		wantFound bool
+	}{
+		{"matches by name and path", "NA", "v97", "C:\\Games\\v97.exe", 1, true},
+		{"matches first entry", "NA", "v90", "C:\\Games\\v90.exe", 0, true},
+		{"name matches but path does not", "NA", "v90", "C:\\Other\\v90.exe", -1, false},
+		{"path matches but name does not", "NA", "different", "C:\\Games\\v90.exe", -1, false},
+		{"region does not exist", "EU", "v90", "C:\\Games\\v90.exe", -1, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			index, found := manager.FindInstallationIndex(tt.region, tt.instName, tt.instPath)
+			if found != tt.wantFound {
+				t.Errorf("expected found=%v, got %v", tt.wantFound, found)
+			}
+			if index != tt.wantIndex {
+				t.Errorf("expected index=%d, got %d", tt.wantIndex, index)
+			}
+		})
+	}
+}
+
 func TestValidateInstallation(t *testing.T) {
 	// Create a temporary executable file for testing
 	tempDir := t.TempDir()
