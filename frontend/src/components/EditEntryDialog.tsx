@@ -168,7 +168,9 @@ export function EditEntryDialog({
           try {
             await DeleteCustomIcon(originalIconPath)
           } catch (err) {
-            console.warn('Failed to delete old custom icon:', err)
+            // Non-fatal: the update continues, but the user has no console so
+            // the orphaned icon file has to be surfaced as a toast.
+            onError(`Failed to delete the previous custom icon; it may be left behind. ${err instanceof Error ? err.message : String(err)}`)
           }
         }
 
@@ -191,7 +193,8 @@ export function EditEntryDialog({
         try {
           await DeleteCustomIcon(originalIconPath)
         } catch (err) {
-          console.warn('Failed to delete custom icon:', err)
+          // Non-fatal: the icon reference is still cleared on the installation.
+          onError(`Failed to delete the custom icon file; it may be left behind. ${err instanceof Error ? err.message : String(err)}`)
         }
         iconPath = ''
       }

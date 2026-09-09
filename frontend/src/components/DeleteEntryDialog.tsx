@@ -47,8 +47,9 @@ export function DeleteEntryDialog({
         try {
           await DeleteCustomIcon(installation.icon)
         } catch (err) {
-          console.warn('Failed to delete custom icon:', err)
-          // Don't fail the entire operation if icon deletion fails
+          // Don't fail the entire operation if icon deletion fails, but the
+          // user has no console, so surface it as a toast.
+          onError(`Failed to delete the custom icon file; it may be left behind. ${err instanceof Error ? err.message : String(err)}`)
         }
       }
 
