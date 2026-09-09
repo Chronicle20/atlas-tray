@@ -78,3 +78,6 @@ pids
 *.pid
 *.seed
 *.pid.lock
+
+# Task worktrees created by /spec-task
+.worktrees/

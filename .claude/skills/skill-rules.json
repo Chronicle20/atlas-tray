@@ -1,0 +1,116 @@
+{
+  "version": "1.0",
+  "description": "Skill activation triggers for Claude Code. Controls when skills automatically suggest or block actions.",
+  "skills": {
+    "backend-dev-guidelines": {
+      "type": "domain",
+      "enforcement": "suggest",
+      "priority": "high",
+      "description": "Go patterns for atlas-tray: Wails bindings, config persistence, Windows build tags, process launching",
+      "promptTriggers": {
+        "keywords": [
+          "backend",
+          "go",
+          "golang",
+          "wails",
+          "binding",
+          "bindings",
+          "tray",
+          "system tray",
+          "config",
+          "settings",
+          "migration",
+          "launcher",
+          "process",
+          "icon extraction",
+          "build tag",
+          "windows",
+          "win32"
+        ],
+        "intentPatterns": [
+          "(create|add|implement|build).*?(bound method|binding|manager|package|migration|validator)",
+          "(fix|handle|debug).*?(panic|error|tray|launch|process|config|build tag)",
+          "(add|implement).*?(validation|persistence|window state|icon)",
+          "(organize|structure|refactor).*?(backend|package|app\\.go|manager)",
+          "(how to|best practice).*?(go|golang|wails|tray|config)"
+        ]
+      },
+      "fileTriggers": {
+        "pathPatterns": [
+          "**/*.go",
+          "go.mod",
+          "Taskfile.yml",
+          "wails.json"
+        ],
+        "pathExclusions": [
+          "**/*_test.go"
+        ],
+        "contentPatterns": []
+      }
+    },
+    "frontend-dev-guidelines": {
+      "type": "domain",
+      "enforcement": "suggest",
+      "priority": "high",
+      "description": "React/TypeScript patterns for atlas-tray: generated Wails bindings, shadcn/ui, Tailwind v4, dnd-kit",
+      "promptTriggers": {
+        "keywords": [
+          "frontend",
+          "react",
+          "tsx",
+          "typescript",
+          "component",
+          "hook",
+          "dialog",
+          "form",
+          "toast",
+          "tailwind",
+          "shadcn",
+          "dnd-kit",
+          "drag and drop",
+          "drag-and-drop"
+        ],
+        "intentPatterns": [
+          "(create|add|implement|build).*?(component|dialog|hook|form|toast|list)",
+          "(fix|handle|debug).*?(render|state|hook|drag|reorder)",
+          "(add|implement).*?(validation|schema|form|confirmation)",
+          "(organize|structure|refactor).*?(frontend|component|hook|App\\.tsx)",
+          "(how to|best practice).*?(frontend|component|hook|react|typescript|tailwind)"
+        ]
+      },
+      "fileTriggers": {
+        "pathPatterns": [
+          "frontend/src/**/*.ts",
+          "frontend/src/**/*.tsx",
+          "frontend/*.ts",
+          "frontend/*.js",
+          "frontend/package.json"
+        ],
+        "pathExclusions": [
+          "frontend/bindings/**",
+          "**/*.test.ts",
+          "**/*.test.tsx"
+        ],
+        "contentPatterns": []
+      }
+    }
+  },
+  "notes": {
+    "enforcement_types": {
+      "suggest": "Skill suggestion appears but doesn't block execution",
+      "block": "Requires skill to be used before proceeding (guardrail)",
+      "warn": "Shows warning but allows proceeding"
+    },
+    "priority_levels": {
+      "critical": "Highest - Always trigger when matched",
+      "high": "Important - Trigger for most matches",
+      "medium": "Moderate - Trigger for clear matches",
+      "low": "Optional - Trigger only for explicit matches"
+    },
+    "customization": {
+      "pathPatterns": "Go packages live at the repo root (config, launcher, tray, icons, validation); the UI lives under frontend/src.",
+      "keywords": "Add domain-specific terms relevant to your project",
+      "intentPatterns": "Use regex for flexible user intent matching"
+    }
+  }
+}
