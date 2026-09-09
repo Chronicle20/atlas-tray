@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -193,12 +192,9 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 		return "", fmt.Errorf("%s: Working directory does not exist: %s", LaunchErrorDirectoryNotFound.String(), workingDir)
 	}
 
-	// Configure process attributes based on platform
-	if runtime.GOOS == "windows" {
-		// Configure process to run detached on Windows
-		// Using basic SysProcAttr for cross-platform compatibility
-		cmd.SysProcAttr = &syscall.SysProcAttr{}
-	}
+	// Configure process attributes based on platform (build-tagged; see
+	// sysprocattr_windows.go / sysprocattr_other.go)
+	configureDetachedProcess(cmd)
 
 	// Start the process with detailed error handling
 	if err := cmd.Start(); err != nil {
