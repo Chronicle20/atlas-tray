@@ -90,7 +90,7 @@ These are binary — the pattern either exists or it doesn't. Use grep/read to v
 | GO-B2 | Getters return usable zero values | Read bound getters returning maps/slices | Returns `make(...)` or an empty slice, never nil |
 | GO-B3 | No business logic in `app.go` | Read each bound method | Body is argument resolution + delegation + result mapping only |
 | GO-B4 | Signatures are marshallable | Read bound signatures | Only strings, numbers, bools, slices, maps, JSON-tagged structs |
-| GO-B5 | Bindings regenerated | If any bound signature or reachable type changed, check `frontend/bindings/` in the diff | Regenerated files are present in the same change |
+| GO-B5 | Bound signature changes are frontend-consistent | If any bound signature changed, grep `frontend/src/` for its call sites | Call sites match the new signature. `frontend/bindings/` is gitignored build output — its absence from the diff is NOT a finding |
 | GO-B6 | Errors are user-readable | Read returned errors from bound methods | Outermost message is actionable prose, not a Go internal |
 | GO-B7 | `OnStartup` degrades rather than aborts | Read `OnStartup` | Recoverable failures are logged and execution continues; it does not return an error for them |
 | GO-B8 | `OnShutdown` is defensive | Read `OnShutdown` | Nil-checks every manager; does not block indefinitely |

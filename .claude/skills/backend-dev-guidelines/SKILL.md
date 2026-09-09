@@ -30,7 +30,7 @@ Activate when working on:
 - [ ] **GO-3** Errors are wrapped with `%w` and carry enough context to be shown to a user
 - [ ] **GO-4** Config and settings changes go through the versioned wrapper + migration path
 - [ ] **GO-5** User input is validated via the `validation` package before it reaches disk or a process
-- [ ] **GO-6** Bindings regenerated (`wails3 generate bindings`) if a bound signature or bound type changed
+- [ ] **GO-6** Bindings regenerated locally (`wails3 generate bindings`) if a bound signature or bound type changed — they are gitignored, not committed
 - [ ] **GO-7** Table-driven tests added for new logic; temp dirs used for anything touching the filesystem
 - [ ] **GO-8** `go test -tags=dev ./... -count=1` run and its actual output reported
 
@@ -50,7 +50,10 @@ Activate when working on:
    ```bash
    wails3 generate bindings
    ```
-   Commit the regenerated files. A stale binding is a runtime-only failure.
+   `frontend/bindings/` is gitignored — the files are build output, regenerated
+   by CI and by every developer locally. Do not commit them, and do not treat
+   their absence from a diff as a finding. A stale *local* binding is a
+   runtime-only failure, so regenerate before you test the frontend.
 4. **Run tests before claiming completion**:
    ```bash
    go test -tags=dev ./... -count=1

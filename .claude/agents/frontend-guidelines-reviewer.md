@@ -49,6 +49,8 @@ cd frontend && npm run build
 
 This runs `tsc` then `vite build`. A type error is a build failure and sets overall status to `fail` — do not proceed to Phase 3.
 
+**Exception — missing bindings.** `frontend/bindings/` is gitignored build output produced by `wails3 generate bindings`. If `wails3` is unavailable, every binding import emits `TS2307: Cannot find module`. That is a missing prerequisite, not a source defect: record the build as `blocked` rather than `fail`, state it plainly, and **do** proceed to Phase 3 — the FE-* checks are static and do not require a successful compile. Only genuine type errors in `src/` are a `fail`.
+
 **There is no test runner in this project.** Do not look for one, do not report test counts, and do not claim tests pass. `npm run build` is the entire automated safety net. Note in the report that runtime behavior is unverified.
 
 ## Phase 2: Scope Discovery
@@ -69,7 +71,7 @@ Group changed files:
 |----|-------|---------------|---------------|
 | FE-B1 | No HTTP or data-fetching library | Grep changed files for `fetch(`, `axios`, `react-query`, `@tanstack`, `swr` | Zero matches |
 | FE-B2 | Types imported from generated models | Grep for locally declared `interface Installation`/`Config`/`WindowState` | Zero redeclarations; imports come from `bindings/.../config/models` |
-| FE-B3 | Generated bindings not hand-edited | Check whether `frontend/bindings/` changes in the diff are consistent with a regeneration | No manual edits; regenerated wholesale if a Go signature changed |
+| FE-B3 | Generated bindings not hand-edited | `frontend/bindings/` is gitignored build output — it should never appear in a diff at all | Absent from the diff. If it appears, someone force-added generated files: FAIL |
 | FE-B4 | Every bound call is awaited in try/catch | Read each call site of a binding function | Wrapped in `try`/`catch` |
 | FE-B5 | Failures surface as a toast | Read each `catch` block around a bound call | Calls `toast({ variant: 'destructive', ... })`; a bare `console.error` is a FAIL |
 | FE-B6 | Pending state cleared in `finally` | Read call sites that set a pending flag | Cleared in `finally`, not only on the success path |

@@ -45,7 +45,8 @@ nothing to do with your change. Costs ten minutes every time.
 ## Changing a bound signature without regenerating bindings
 
 Both sides compile. The frontend calls an undefined function at runtime. Run
-`wails3 generate bindings` and commit the result as part of the same change.
+`wails3 generate bindings` before testing the frontend. The output is
+gitignored — regenerate it, don't commit it.
 
 ## Business logic in `app.go`
 

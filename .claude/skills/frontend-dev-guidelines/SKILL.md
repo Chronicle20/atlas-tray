@@ -47,10 +47,12 @@ Activate when working on:
    time, if the binding file is stale.
 3. **Verify**:
    ```bash
-   cd frontend && npm run build
+   wails3 generate bindings          # from repo root; required on a fresh clone
+   cd frontend && npm ci && npm run build
    ```
    There is no test runner in this project. `tsc` is the entire safety net —
-   treat any type error as a failing test.
+   treat any type error as a failing test. `TS2307` on binding imports means
+   bindings were never generated, not that the source is wrong.
 4. **Report actual output.** Do not claim frontend tests pass; there are none.
 
 ---
