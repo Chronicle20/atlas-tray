@@ -39,7 +39,7 @@ jobs:
         repo-token: ${{ secrets.GITHUB_TOKEN }}
         
     - name: Install Wails
-      run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+      run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-alpha.24
       
     - name: Verify Go modules
       run: go mod tidy && go mod verify
@@ -110,7 +110,7 @@ jobs:
       run: go mod download
       
     - name: Install Wails
-      run: go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+      run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-alpha.24
       
     - name: Generate Wails bindings
       run: wails3 generate bindings
