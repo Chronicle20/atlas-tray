@@ -247,22 +247,34 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 	// Wait briefly to detect immediate startup failures
 	time.Sleep(100 * time.Millisecond)
 
-	// Check if process is still running after brief delay
-	im.processLock.RLock()
+	// Check if process is still running after brief delay. The read of Status
+	// and the promotion to Running must happen under the same lock hold: the
+	// monitor goroutine writes Status concurrently.
+	im.processLock.Lock()
 	currentProcess, exists := im.processes[processID]
-	im.processLock.RUnlock()
 
-	if exists && currentProcess.Status == ProcessStatusFailed {
-		// Process failed immediately, return the error
-		if currentProcess.Error != nil {
-			return "", fmt.Errorf("%s: %s", currentProcess.Error.Type.String(), currentProcess.Error.Message)
+	var launchErr *LaunchError
+	failed := false
+
+	if exists {
+		switch currentProcess.Status {
+		case ProcessStatusFailed:
+			// Process failed immediately, report the error
+			failed = true
+			launchErr = currentProcess.Error
+		case ProcessStatusStarting:
+			// Mark as running after successful start verification. Only promote
+			// from Starting; the monitor may already have recorded an exit.
+			currentProcess.Status = ProcessStatusRunning
+		}
+	}
+	im.processLock.Unlock()
+
+	if failed {
+		if launchErr != nil {
+			return "", fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
 		}
 		return "", fmt.Errorf("Process failed to start successfully")
-	}
-
-	// Mark as running after successful start verification
-	if exists {
-		currentProcess.Status = ProcessStatusRunning
 	}
 
 	return processID, nil
