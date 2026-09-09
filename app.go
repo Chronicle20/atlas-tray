@@ -281,21 +281,21 @@ func (a *App) LaunchInstallation(region string, installationIndex int) (string, 
 }
 
 // GetRunningProcesses returns all currently running MapleStory processes
-func (a *App) GetRunningProcesses() map[string]*launcher.Process {
+func (a *App) GetRunningProcesses() map[string]launcher.ProcessInfo {
 	if a.installationManager == nil {
-		return make(map[string]*launcher.Process)
+		return make(map[string]launcher.ProcessInfo)
 	}
 
-	return a.installationManager.GetRunningProcesses()
+	return processesToInfo(a.installationManager.GetRunningProcesses())
 }
 
 // GetAllProcesses returns all MapleStory processes (running, stopped, and failed)
-func (a *App) GetAllProcesses() map[string]*launcher.Process {
+func (a *App) GetAllProcesses() map[string]launcher.ProcessInfo {
 	if a.installationManager == nil {
-		return make(map[string]*launcher.Process)
+		return make(map[string]launcher.ProcessInfo)
 	}
 
-	return a.installationManager.GetAllProcesses()
+	return processesToInfo(a.installationManager.GetAllProcesses())
 }
 
 // TerminateProcess attempts to gracefully terminate a running process
@@ -444,12 +444,23 @@ func (a *App) GetProcessError(processID string) *launcher.LaunchError {
 }
 
 // GetFailedProcesses returns all processes that have failed
-func (a *App) GetFailedProcesses() map[string]*launcher.Process {
+func (a *App) GetFailedProcesses() map[string]launcher.ProcessInfo {
 	if a.installationManager == nil {
-		return make(map[string]*launcher.Process)
+		return make(map[string]launcher.ProcessInfo)
 	}
 
-	return a.installationManager.GetFailedProcesses()
+	return processesToInfo(a.installationManager.GetFailedProcesses())
+}
+
+// processesToInfo maps a set of internal launcher.Process records to their
+// marshallable launcher.ProcessInfo view. launcher.Process embeds *exec.Cmd
+// and cannot cross the Wails binding boundary as-is.
+func processesToInfo(processes map[string]*launcher.Process) map[string]launcher.ProcessInfo {
+	result := make(map[string]launcher.ProcessInfo, len(processes))
+	for id, process := range processes {
+		result[id] = process.ToInfo()
+	}
+	return result
 }
 
 // RetryFailedProcess attempts to retry launching a failed installation

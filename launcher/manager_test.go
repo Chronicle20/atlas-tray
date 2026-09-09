@@ -12,6 +12,60 @@ import (
 	"github.com/Chronicle20/atlas-tray/config"
 )
 
+func TestProcessToInfo(t *testing.T) {
+	now := time.Now()
+	endTime := now.Add(5 * time.Second)
+
+	process := &Process{
+		ID:              "region_Test_inst1_proc1",
+		Installation:    config.Installation{Name: "Test Game", Path: "C:\\test\\game.exe"},
+		Region:          "NA",
+		InstanceNumber:  1,
+		InstallationKey: "NA_Test Game",
+		StartTime:       now,
+		Status:          ProcessStatusFailed,
+		Error: &LaunchError{
+			Type:    LaunchErrorExecutableNotFound,
+			Message: "Executable not found",
+		},
+		EndTime: &endTime,
+	}
+
+	info := process.ToInfo()
+
+	if info.ID != process.ID {
+		t.Errorf("expected ID %q, got %q", process.ID, info.ID)
+	}
+	if info.Installation != process.Installation {
+		t.Errorf("expected Installation %+v, got %+v", process.Installation, info.Installation)
+	}
+	if info.Region != process.Region {
+		t.Errorf("expected Region %q, got %q", process.Region, info.Region)
+	}
+	if info.InstanceNumber != process.InstanceNumber {
+		t.Errorf("expected InstanceNumber %d, got %d", process.InstanceNumber, info.InstanceNumber)
+	}
+	if info.InstallationKey != process.InstallationKey {
+		t.Errorf("expected InstallationKey %q, got %q", process.InstallationKey, info.InstallationKey)
+	}
+	// Status must be the human-readable string form, not the raw int - this is
+	// the whole reason ProcessInfo exists as a distinct, marshallable type.
+	if info.Status != "Failed" {
+		t.Errorf("expected Status \"Failed\", got %q", info.Status)
+	}
+	if info.Error == nil || info.Error.Message != process.Error.Message {
+		t.Errorf("expected Error to carry through, got %+v", info.Error)
+	}
+	if info.EndTime == nil || !info.EndTime.Equal(*process.EndTime) {
+		t.Errorf("expected EndTime %v, got %v", process.EndTime, info.EndTime)
+	}
+	// No Cmd was set, so PID must default to zero rather than panicking on a
+	// nil *exec.Cmd/*os.Process dereference.
+	if info.PID != 0 {
+		t.Errorf("expected PID 0 for a process with no Cmd, got %d", info.PID)
+	}
+}
+
 func TestNewInstallationManager(t *testing.T) {
 	testConfig := make(config.Config)
 	testConfig["NA"] = []config.Installation{

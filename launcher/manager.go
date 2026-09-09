@@ -45,6 +45,43 @@ type Process struct {
 	EndTime         *time.Time          // When the process ended (if applicable)
 }
 
+// ProcessInfo is the marshallable view of a Process exposed to the frontend.
+// Process itself embeds *exec.Cmd (unexported fields, io.Reader/io.Writer
+// fields, OS process handles) and carries no JSON tags, so it cannot cross
+// the Wails binding boundary. ProcessInfo carries only what the frontend
+// needs to render process state.
+type ProcessInfo struct {
+	ID              string              `json:"id"`
+	Installation    config.Installation `json:"installation"`
+	Region          string              `json:"region"`
+	InstanceNumber  int                 `json:"instanceNumber"`
+	InstallationKey string              `json:"installationKey"`
+	PID             int                 `json:"pid,omitempty"`
+	StartTime       time.Time           `json:"startTime"`
+	Status          string              `json:"status"`
+	Error           *LaunchError        `json:"error,omitempty"`
+	EndTime         *time.Time          `json:"endTime,omitempty"`
+}
+
+// ToInfo converts a Process into its marshallable ProcessInfo representation.
+func (p *Process) ToInfo() ProcessInfo {
+	info := ProcessInfo{
+		ID:              p.ID,
+		Installation:    p.Installation,
+		Region:          p.Region,
+		InstanceNumber:  p.InstanceNumber,
+		InstallationKey: p.InstallationKey,
+		StartTime:       p.StartTime,
+		Status:          p.Status.String(),
+		Error:           p.Error,
+		EndTime:         p.EndTime,
+	}
+	if p.Cmd != nil && p.Cmd.Process != nil {
+		info.PID = p.Cmd.Process.Pid
+	}
+	return info
+}
+
 // ProcessStatus represents the status of a running process
 type ProcessStatus int
 
