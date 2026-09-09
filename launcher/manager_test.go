@@ -528,7 +528,9 @@ func TestConcurrentLaunchScenarios(t *testing.T) {
 		// Wait for processes to complete
 		time.Sleep(3 * time.Second)
 
-		// Verify processes completed
+		// Verify processes completed. The map and Status are written by the
+		// monitor goroutines, so read them under the lock.
+		manager.processLock.RLock()
 		for _, processID := range processIDs {
 			if process, exists := manager.processes[processID]; exists {
 				if process.Status != ProcessStatusStopped {
@@ -536,6 +538,7 @@ func TestConcurrentLaunchScenarios(t *testing.T) {
 				}
 			}
 		}
+		manager.processLock.RUnlock()
 
 		// Cleanup and verify counter reset
 		manager.CleanupCompletedProcesses()

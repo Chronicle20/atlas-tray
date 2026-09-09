@@ -813,57 +813,11 @@ func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID
 		return
 	}
 
-	// Early failure detection - check if process dies quickly
-	go func() {
-		time.Sleep(2 * time.Second) // Give process time to initialize
-
-		// Check if process is still alive
-		if process.Cmd.ProcessState == nil {
-			// Process is still running, check if it's actually responsive
-			if err := process.Cmd.Process.Signal(syscall.Signal(0)); err != nil {
-				// Process is not responsive, mark as failed
-				im.processLock.Lock()
-				if process.Status == ProcessStatusStarting {
-					process.Status = ProcessStatusFailed
-					now := time.Now()
-					process.EndTime = &now
-					process.Error = &LaunchError{
-						Type:       LaunchErrorEarlyTermination,
-						Message:    "Process became unresponsive during startup",
-						Details:    err.Error(),
-						Suggestion: "Try launching the executable directly to check for missing dependencies or configuration issues",
-						Timestamp:  now,
-						Retryable:  true,
-					}
-					log.Printf("Process %s became unresponsive during startup: %v", processID, err)
-				}
-				im.processLock.Unlock()
-			}
-		} else if process.Cmd.ProcessState.Exited() {
-			// Process exited quickly, this might be an early failure
-			exitCode := process.Cmd.ProcessState.ExitCode()
-			if exitCode != 0 {
-				im.processLock.Lock()
-				if process.Status == ProcessStatusStarting {
-					process.Status = ProcessStatusFailed
-					now := time.Now()
-					process.EndTime = &now
-					process.Error = &LaunchError{
-						Type:       LaunchErrorEarlyTermination,
-						Message:    fmt.Sprintf("Process exited quickly with code %d", exitCode),
-						Details:    "Process terminated during startup phase",
-						Suggestion: "Check if all required game files and dependencies are present",
-						Timestamp:  now,
-						Retryable:  true,
-					}
-					log.Printf("Process %s exited early with code %d", processID, exitCode)
-				}
-				im.processLock.Unlock()
-			}
-		}
-	}()
-
-	// Wait for the process to complete
+	// Wait for the process to complete. Cmd.Wait is the only source of truth for
+	// termination: polling Cmd.ProcessState races Wait's write to it, and
+	// probing liveness with Signal(syscall.Signal(0)) is meaningless on Windows,
+	// where any signal other than Kill fails regardless of whether the process
+	// is alive - it would have marked every healthy launch as failed.
 	err := process.Cmd.Wait()
 
 	im.processLock.Lock()
@@ -872,13 +826,27 @@ func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID
 	now := time.Now()
 	process.EndTime = &now
 
+	// A process still in Starting when it terminated never got far enough to be
+	// considered launched, so its failure is a startup failure.
+	duringStartup := process.Status == ProcessStatusStarting
+
 	if err != nil {
-		// Only update status if it hasn't been marked as failed already by early detection
-		if process.Status != ProcessStatusFailed {
-			process.Status = ProcessStatusFailed
+		process.Status = ProcessStatusFailed
+
+		if duringStartup {
+			process.Error = &LaunchError{
+				Type:       LaunchErrorEarlyTermination,
+				Message:    fmt.Sprintf("Process exited during startup: %v", err),
+				Details:    "Process terminated during startup phase",
+				Suggestion: "Check if all required game files and dependencies are present",
+				Timestamp:  now,
+				Retryable:  true,
+			}
+			log.Printf("Process %s (instance %d) exited during startup: %v", processID, process.InstanceNumber, err)
+		} else {
 			process.Error = im.categorizeRuntimeError(err)
+			log.Printf("Process %s (instance %d) failed: %v", processID, process.InstanceNumber, err)
 		}
-		log.Printf("Process %s (instance %d) failed: %v", processID, process.InstanceNumber, err)
 	} else {
 		process.Status = ProcessStatusStopped
 		log.Printf("Process %s (instance %d) completed successfully", processID, process.InstanceNumber)

@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Chronicle20/atlas-tray/config"
 )
@@ -72,4 +73,52 @@ func TestLaunchStatusAccessIsRaceFree(t *testing.T) {
 	wg.Wait()
 	close(launchesDone)
 	readers.Wait()
+}
+
+// TestQuickExitIsReportedAsEarlyTermination verifies that a process which dies
+// during startup is classified from Cmd.Wait's result, not from a liveness
+// probe on a timer. The classification must not depend on the 2 second sleep
+// the early-detection goroutine used to run.
+func TestQuickExitIsReportedAsEarlyTermination(t *testing.T) {
+	falseCmd, err := exec.LookPath("false")
+	if err != nil {
+		t.Skip("false command not available, skipping early termination test")
+	}
+
+	testConfig := make(config.Config)
+	testConfig["NA"] = []config.Installation{
+		{Name: "BrokenGame", Path: falseCmd},
+	}
+
+	manager := NewInstallationManager(testConfig)
+	defer manager.Shutdown()
+
+	start := time.Now()
+	_, err = manager.LaunchInstallation("NA", 0)
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("Expected an error launching an executable that exits immediately, got nil")
+	}
+	if elapsed > time.Second {
+		t.Errorf("Launch took %v; the failure verdict must not wait on the 2s early-detection timer", elapsed)
+	}
+
+	failed := manager.GetFailedProcesses()
+	if len(failed) != 1 {
+		t.Fatalf("Expected 1 failed process, got %d", len(failed))
+	}
+
+	for id, process := range failed {
+		if process.Error == nil {
+			t.Fatalf("Failed process %s has no error information", id)
+		}
+		if process.Error.Type != LaunchErrorEarlyTermination {
+			t.Errorf("Expected %s for a process that died during startup, got %s",
+				LaunchErrorEarlyTermination.String(), process.Error.Type.String())
+		}
+		if process.EndTime == nil {
+			t.Errorf("Failed process %s has no end time", id)
+		}
+	}
 }
