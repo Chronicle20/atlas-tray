@@ -169,8 +169,11 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 		return "", fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
 	}
 
-	// Create command
-	cmd := exec.CommandContext(im.ctx, installation.Path)
+	// Create command. Deliberately not exec.CommandContext: a launched game is
+	// independent of the launcher (requirement 2.5), and binding it to the
+	// manager's context would kill it when the launcher exits. The context
+	// governs the manager's own goroutines only.
+	cmd := exec.Command(installation.Path)
 
 	// Add command-line arguments if specified
 	if installation.Args != "" {
@@ -376,11 +379,12 @@ func (im *InstallationManager) TerminateProcess(processID string) error {
 func (im *InstallationManager) Shutdown() {
 	log.Println("Shutting down installation manager...")
 
-	// Cancel context to stop any ongoing operations
+	// Cancel context to stop the manager's own operations. Launched games are
+	// not bound to this context and keep running.
 	im.cancelFunc()
 
-	// Optionally terminate all running processes (depending on requirements)
-	// For now, we'll just log the running processes and let them continue
+	// Launched games outlive the launcher (requirement 2.5). Stop tracking them
+	// rather than terminating them.
 	runningProcesses := im.GetRunningProcesses()
 	if len(runningProcesses) > 0 {
 		log.Printf("Installation manager shutting down with %d processes still running", len(runningProcesses))
@@ -388,6 +392,14 @@ func (im *InstallationManager) Shutdown() {
 			log.Printf("  - %s: %s (%s)", id, process.Installation.Name, process.Region)
 		}
 	}
+
+	im.processLock.Lock()
+	im.processes = make(map[string]*Process)
+	im.processLock.Unlock()
+
+	im.counterLock.Lock()
+	im.instanceCounters = make(map[string]int)
+	im.counterLock.Unlock()
 
 	log.Println("Installation manager shutdown complete")
 }
