@@ -66,6 +66,36 @@ func TestProcessToInfo(t *testing.T) {
 	}
 }
 
+// TestMonitorProcessWithEarlyFailureDetectionRecoversFromPanic exercises the
+// GO-G2 recover() in the monitor goroutine. A Process with a nil Cmd panics
+// inside Cmd.Wait(); without the recover, that panic would propagate out of
+// the goroutine and crash the whole process (the exact failure mode GO-G2
+// exists to prevent - a tray app has no console to report an unrecovered
+// panic to).
+func TestMonitorProcessWithEarlyFailureDetectionRecoversFromPanic(t *testing.T) {
+	manager := NewInstallationManager(make(config.Config))
+	processID := "test-panic"
+	manager.processes[processID] = &Process{
+		ID:              processID,
+		InstallationKey: "NA_Test Game",
+		Status:          ProcessStatusStarting,
+		Cmd:             nil,
+	}
+
+	done := make(chan struct{})
+	go func() {
+		manager.monitorProcessWithEarlyFailureDetection(processID)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		// The goroutine recovered from the panic and returned normally.
+	case <-time.After(2 * time.Second):
+		t.Fatal("monitorProcessWithEarlyFailureDetection did not return - panic was not recovered")
+	}
+}
+
 func TestNewInstallationManager(t *testing.T) {
 	testConfig := make(config.Config)
 	testConfig["NA"] = []config.Installation{

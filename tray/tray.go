@@ -22,6 +22,17 @@ type TrayManager struct {
 	windowVisibilityCallback func(visible bool) // Callback to notify app of visibility changes
 }
 
+// recoverTrayCallback recovers a panic inside a tray framework callback and
+// logs it. Wails invokes these callbacks directly; an unrecovered panic here
+// would kill the whole process with no visible error, since a tray app has
+// no console. Call via `defer recoverTrayCallback("<name>")` at the top of
+// every callback registered with the system tray or its menu.
+func recoverTrayCallback(source string) {
+	if r := recover(); r != nil {
+		log.Printf("Recovered from panic in tray callback %q: %v", source, r)
+	}
+}
+
 // NewTrayManager creates a new tray manager
 func NewTrayManager(app *application.App, mainWindow *application.WebviewWindow) *TrayManager {
 	return &TrayManager{
@@ -51,6 +62,7 @@ func (t *TrayManager) Initialize() error {
 
 	// Handle left click to show/hide main window
 	t.systemTray.OnClick(func() {
+		defer recoverTrayCallback("OnClick")
 		t.toggleMainWindow()
 	})
 
@@ -59,6 +71,7 @@ func (t *TrayManager) Initialize() error {
 
 	// Add "Open Launcher" menu item
 	menu.Add("Open Launcher").OnClick(func(ctx *application.Context) {
+		defer recoverTrayCallback("Open Launcher menu item")
 		log.Println("Opening launcher via context menu")
 		t.ShowMainWindow()
 	})
@@ -68,6 +81,7 @@ func (t *TrayManager) Initialize() error {
 
 	// Add "Exit" menu item
 	menu.Add("Exit").OnClick(func(ctx *application.Context) {
+		defer recoverTrayCallback("Exit menu item")
 		log.Println("Exiting application via context menu")
 		if t.quitCallback != nil {
 			t.quitCallback()

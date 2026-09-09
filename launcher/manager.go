@@ -802,6 +802,18 @@ func (im *InstallationManager) categorizeRuntimeError(err error) *LaunchError {
 
 // monitorProcessWithEarlyFailureDetection monitors a process with enhanced failure detection
 func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID string) {
+	// This goroutine is not called from anywhere that can recover an unhandled
+	// panic - an uncaught panic here would take the whole process down with no
+	// visible error (the tray app has no console). Recover, log, and let the
+	// rest of the application keep running; this monitor is the only place
+	// tracking the launched process's termination, so losing it loses status
+	// updates for that one process, not the app.
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("Recovered from panic in monitorProcessWithEarlyFailureDetection for process %s: %v", processID, r)
+		}
+	}()
+
 	im.processLock.RLock()
 	process, exists := im.processes[processID]
 	im.processLock.RUnlock()
