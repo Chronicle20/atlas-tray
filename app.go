@@ -69,7 +69,9 @@ func (a *App) OnStartup(ctx context.Context, options application.ServiceOptions)
 
 	if err := a.configManager.LoadConfig(); err != nil {
 		log.Printf("Warning: Failed to load installation configuration: %v", err)
-		// Continue with empty configuration
+		// Continue with empty configuration. The failure is retained on the
+		// config manager so the frontend can surface it via GetConfigLoadError;
+		// nothing will be written back over the unreadable file.
 	} else {
 		log.Println("Configuration loaded successfully")
 	}
@@ -126,6 +128,24 @@ func (a *App) GetSettings() *config.Settings {
 	}
 	settings := a.settingsManager.GetSettings()
 	return &settings
+}
+
+// GetConfigLoadError returns a user-facing message describing why the
+// installation configuration could not be loaded, or an empty string if it
+// loaded successfully. The app keeps running with an empty configuration when a
+// load fails, so without this the user would see an empty launcher and no
+// explanation - a tray app has no console for the log line to reach.
+func (a *App) GetConfigLoadError() string {
+	if a.configManager == nil {
+		return ""
+	}
+
+	err := a.configManager.LoadError()
+	if err == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("Your installation configuration could not be loaded and will not be modified: %v", err)
 }
 
 // GetConfig returns the current installations configuration

@@ -170,7 +170,13 @@ func TestConfigurationPersistenceAndUpdatesIntegration(t *testing.T) {
 		}
 
 		// Phase 7: Test configuration repair
-		// First ensure we have a fresh config manager with some data
+		// First ensure we have a fresh config manager with some data. The config
+		// must be loaded before it may be saved back over the existing file.
+		err = cm3.LoadConfig()
+		if err != nil {
+			t.Fatalf("Failed to load config for repair test: %v", err)
+		}
+
 		cm3.config = make(Config)
 		cm3.config.AddInstallation("RepairTest", Installation{
 			Name: "Before Repair",
@@ -205,6 +211,11 @@ func TestConfigurationPersistenceAndUpdatesIntegration(t *testing.T) {
 		err = cm4.LoadSettings()
 		if err != nil {
 			t.Fatalf("Failed to load settings for backup test: %v", err)
+		}
+
+		err = cm4.LoadConfig()
+		if err != nil {
+			t.Fatalf("Failed to load config for backup test: %v", err)
 		}
 
 		// Add some data
@@ -261,6 +272,11 @@ func TestConfigurationPersistenceAndUpdatesIntegration(t *testing.T) {
 		err := cm.LoadSettings()
 		if err != nil {
 			t.Fatalf("Failed to load settings for concurrency test: %v", err)
+		}
+
+		err = cm.LoadConfig()
+		if err != nil {
+			t.Fatalf("Failed to load config for concurrency test: %v", err)
 		}
 
 		// Add initial data

@@ -13,6 +13,13 @@ type ConfigManager struct {
 	settings   *Settings
 	config     Config
 	configPath string
+	// loaded is true once config.json has either been read successfully or been
+	// written by this manager. While it is false the in-memory config is not
+	// authoritative and must never be written over an existing file.
+	loaded bool
+	// loadErr holds the last LoadConfig failure so it can be surfaced to the
+	// user; a log line is invisible in a tray application.
+	loadErr error
 }
 
 // NewConfigManager creates a new configuration manager
@@ -82,7 +89,18 @@ func (cm *ConfigManager) SaveSettings() error {
 }
 
 // LoadConfig loads the config.json file containing MapleStory installations with migration and recovery
+// It records the outcome on the manager: only a successful load marks the
+// in-memory configuration as authoritative and therefore safe to write back.
 func (cm *ConfigManager) LoadConfig() error {
+	err := cm.loadConfig()
+	cm.loadErr = err
+	if err == nil {
+		cm.loaded = true
+	}
+	return err
+}
+
+func (cm *ConfigManager) loadConfig() error {
 	if cm.configPath == "" {
 		return fmt.Errorf("config path not set, load settings first")
 	}
@@ -145,6 +163,15 @@ func (cm *ConfigManager) SaveConfig() error {
 		return fmt.Errorf("config path not set")
 	}
 
+	// Never write an in-memory configuration that was never successfully loaded
+	// over an existing file. Loading is allowed to fail and the app keeps
+	// running with an empty config, but that empty config must not reach disk.
+	if !cm.loaded {
+		if _, err := os.Stat(cm.configPath); err == nil {
+			return fmt.Errorf("refusing to overwrite %s: the existing configuration could not be loaded and would be replaced with an empty one; repair or move the file, then restart", cm.configPath)
+		}
+	}
+
 	// Validate configuration before saving
 	if err := cm.validateConfig(); err != nil {
 		return fmt.Errorf("configuration validation failed: %w", err)
@@ -173,12 +200,27 @@ func (cm *ConfigManager) SaveConfig() error {
 		return fmt.Errorf("failed to write versioned config file: %w", err)
 	}
 
+	// The file on disk is now this manager's own output, so it is authoritative
+	cm.loaded = true
+
 	return nil
 }
 
 // GetConfig returns the current configuration
 func (cm *ConfigManager) GetConfig() Config {
 	return cm.config
+}
+
+// IsLoaded reports whether the configuration on disk has been successfully
+// loaded (or written) by this manager
+func (cm *ConfigManager) IsLoaded() bool {
+	return cm.loaded
+}
+
+// LoadError returns the last configuration load failure, or nil if the
+// configuration loaded successfully
+func (cm *ConfigManager) LoadError() error {
+	return cm.loadErr
 }
 
 // GetSettings returns the current settings
@@ -310,6 +352,12 @@ func (cm *ConfigManager) createBackup() error {
 	data, err := os.ReadFile(cm.configPath)
 	if err != nil {
 		return fmt.Errorf("failed to read original config for backup: %w", err)
+	}
+
+	// Never replace an existing backup with a file that does not parse. The
+	// backup is the only copy left once a config file has been corrupted.
+	if err := cm.validateConfigData(data); err != nil {
+		return nil
 	}
 
 	// Write backup file
@@ -490,8 +538,10 @@ func (cm *ConfigManager) RepairConfig() error {
 		return cm.LoadConfig()
 	}
 
-	// If backup recovery fails, create a new empty config
+	// If backup recovery fails, create a new empty config. This is the one place
+	// where replacing an unreadable file is the intent rather than a bug.
 	cm.config = make(Config)
+	cm.loaded = true
 	if err := cm.SaveConfig(); err != nil {
 		return fmt.Errorf("failed to create new config file: %w", err)
 	}
