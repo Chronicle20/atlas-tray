@@ -26,9 +26,13 @@ type App struct {
 
 // NewApp creates a new App application struct
 func NewApp() *App {
+	// One settings manager owns settings.json; the config manager shares it so
+	// the two cannot overwrite each other's view of the settings
+	settingsManager := config.NewSettingsManager()
+
 	return &App{
-		settingsManager: config.NewSettingsManager(),
-		configManager:   config.NewConfigManager(),
+		settingsManager: settingsManager,
+		configManager:   config.NewConfigManagerWithSettings(settingsManager),
 	}
 }
 

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,7 +18,10 @@ func NewSettingsManager() *SettingsManager {
 	}
 }
 
-// Load loads settings from the default settings path (%APPDATA%/MapleLauncher/settings.json)
+// Load loads settings from the default settings path
+// (%APPDATA%/MapleLauncher/settings.json). Reading goes through the migration
+// manager, so a legacy flat file is migrated to the versioned wrapper rather
+// than being discarded.
 func (sm *SettingsManager) Load() error {
 	settingsPath, err := getSettingsPath()
 	if err != nil {
@@ -31,33 +33,37 @@ func (sm *SettingsManager) Load() error {
 		return fmt.Errorf("failed to create settings directory: %w", err)
 	}
 
-	// If settings file doesn't exist, initialize with defaults
-	if _, err := os.Stat(settingsPath); os.IsNotExist(err) {
-		// Set default config path
+	_, statErr := os.Stat(settingsPath)
+	settingsFileExists := statErr == nil
+
+	migrationManager := NewMigrationManager("", settingsPath)
+
+	migratedSettings, err := migrationManager.MigrateSettings()
+	if err != nil {
+		return fmt.Errorf("settings migration failed: %w", err)
+	}
+
+	sm.settings = migratedSettings
+
+	// Set default config path if empty
+	if sm.settings.ConfigPath == "" {
 		defaultConfigPath, err := getDefaultConfigPath()
 		if err != nil {
 			return fmt.Errorf("failed to get default config path: %w", err)
 		}
 		sm.settings.ConfigPath = defaultConfigPath
+	}
 
-		// Save default settings
+	// Persist defaults for a first run so the file exists from the outset
+	if !settingsFileExists {
 		return sm.Save()
-	}
-
-	// Load existing settings
-	data, err := os.ReadFile(settingsPath)
-	if err != nil {
-		return fmt.Errorf("failed to read settings file: %w", err)
-	}
-
-	if err := json.Unmarshal(data, sm.settings); err != nil {
-		return fmt.Errorf("failed to unmarshal settings: %w", err)
 	}
 
 	return nil
 }
 
-// Save saves the current settings to the default settings path
+// Save saves the current settings to the default settings path in the versioned
+// wrapper format
 func (sm *SettingsManager) Save() error {
 	settingsPath, err := getSettingsPath()
 	if err != nil {
@@ -69,13 +75,10 @@ func (sm *SettingsManager) Save() error {
 		return fmt.Errorf("failed to create settings directory: %w", err)
 	}
 
-	data, err := json.MarshalIndent(sm.settings, "", "  ")
-	if err != nil {
-		return fmt.Errorf("failed to marshal settings: %w", err)
-	}
+	migrationManager := NewMigrationManager("", settingsPath)
 
-	if err := os.WriteFile(settingsPath, data, 0644); err != nil {
-		return fmt.Errorf("failed to write settings file: %w", err)
+	if err := migrationManager.SaveVersionedSettings(*sm.settings); err != nil {
+		return fmt.Errorf("failed to save versioned settings: %w", err)
 	}
 
 	return nil

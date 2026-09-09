@@ -195,10 +195,17 @@ func TestSettingsFileFormat(t *testing.T) {
 		t.Fatalf("Failed to read settings file: %v", err)
 	}
 
-	var parsedSettings Settings
-	if err := json.Unmarshal(data, &parsedSettings); err != nil {
+	// Settings are stored in the versioned wrapper: {"version":N,"data":{...}}
+	var wrapper SettingsWrapper
+	if err := json.Unmarshal(data, &wrapper); err != nil {
 		t.Fatalf("Settings file is not valid JSON: %v", err)
 	}
+
+	if wrapper.Version != CurrentSettingsVersion {
+		t.Errorf("Expected settings version %d, got %d", CurrentSettingsVersion, wrapper.Version)
+	}
+
+	parsedSettings := wrapper.Data
 
 	// Verify the structure matches the expected format from the requirements
 	if parsedSettings.ConfigPath == "" {
@@ -210,9 +217,18 @@ func TestSettingsFileFormat(t *testing.T) {
 	}
 
 	// Verify the JSON contains the expected fields
-	var jsonData map[string]interface{}
-	if err := json.Unmarshal(data, &jsonData); err != nil {
+	var rawWrapper map[string]interface{}
+	if err := json.Unmarshal(data, &rawWrapper); err != nil {
 		t.Fatalf("Failed to parse JSON data: %v", err)
+	}
+
+	if _, exists := rawWrapper["version"]; !exists {
+		t.Error("Required field 'version' missing from settings JSON")
+	}
+
+	jsonData, ok := rawWrapper["data"].(map[string]interface{})
+	if !ok {
+		t.Fatal("Required field 'data' missing from settings JSON")
 	}
 
 	requiredFields := []string{"configPath", "window", "minimizeToTrayOnClose"}

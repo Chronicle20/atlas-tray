@@ -354,7 +354,7 @@ func TestConfigManager_RepairConfig(t *testing.T) {
 		// Set a test config path if not set
 		testConfigPath := filepath.Join(tempDir, "MapleLauncher", "config.json")
 		cm.configPath = testConfigPath
-		cm.settings.ConfigPath = testConfigPath
+		cm.GetSettings().ConfigPath = testConfigPath
 	}
 	configDir := filepath.Dir(cm.configPath)
 	err = os.MkdirAll(configDir, 0755)

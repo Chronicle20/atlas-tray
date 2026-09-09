@@ -10,9 +10,11 @@ import (
 
 // ConfigManager handles loading, saving, and managing the configuration files
 type ConfigManager struct {
-	settings   *Settings
-	config     Config
-	configPath string
+	// settingsManager is the single owner of settings.json; ConfigManager
+	// delegates rather than keeping a second copy in a second format
+	settingsManager *SettingsManager
+	config          Config
+	configPath      string
 	// loaded is true once config.json has either been read successfully or been
 	// written by this manager. While it is false the in-memory config is not
 	// authoritative and must never be written over an existing file.
@@ -22,70 +24,38 @@ type ConfigManager struct {
 	loadErr error
 }
 
-// NewConfigManager creates a new configuration manager
+// NewConfigManager creates a new configuration manager with its own settings manager
 func NewConfigManager() *ConfigManager {
+	return NewConfigManagerWithSettings(NewSettingsManager())
+}
+
+// NewConfigManagerWithSettings creates a configuration manager that shares an
+// existing settings manager, so both see the same settings state
+func NewConfigManagerWithSettings(settingsManager *SettingsManager) *ConfigManager {
 	return &ConfigManager{
-		settings: DefaultSettings(),
-		config:   make(Config),
+		settingsManager: settingsManager,
+		config:          make(Config),
 	}
+}
+
+// GetSettingsManager returns the settings manager that owns settings.json
+func (cm *ConfigManager) GetSettingsManager() *SettingsManager {
+	return cm.settingsManager
 }
 
 // LoadSettings loads the settings.json file from %APPDATA%/MapleLauncher/settings.json with migration
 func (cm *ConfigManager) LoadSettings() error {
-	settingsPath, err := getSettingsPath()
-	if err != nil {
-		return fmt.Errorf("failed to get settings path: %w", err)
+	if err := cm.settingsManager.Load(); err != nil {
+		return err
 	}
 
-	// Create directory if it doesn't exist
-	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
-		return fmt.Errorf("failed to create settings directory: %w", err)
-	}
-
-	// Use migration manager to load and migrate settings
-	migrationManager := NewMigrationManager("", settingsPath) // Empty config path for now
-
-	// Attempt to migrate settings
-	migratedSettings, err := migrationManager.MigrateSettings()
-	if err != nil {
-		return fmt.Errorf("settings migration failed: %w", err)
-	}
-
-	cm.settings = migratedSettings
-
-	// Set default config path if empty
-	if cm.settings.ConfigPath == "" {
-		defaultConfigPath, err := getDefaultConfigPath()
-		if err != nil {
-			return fmt.Errorf("failed to get default config path: %w", err)
-		}
-		cm.settings.ConfigPath = defaultConfigPath
-	}
-
-	cm.configPath = cm.settings.ConfigPath
+	cm.configPath = cm.settingsManager.GetConfigPath()
 	return nil
 }
 
 // SaveSettings saves the current settings to settings.json with versioning
 func (cm *ConfigManager) SaveSettings() error {
-	settingsPath, err := getSettingsPath()
-	if err != nil {
-		return fmt.Errorf("failed to get settings path: %w", err)
-	}
-
-	// Create directory if it doesn't exist
-	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
-		return fmt.Errorf("failed to create settings directory: %w", err)
-	}
-
-	// Use migration manager to save versioned settings
-	migrationManager := NewMigrationManager(cm.configPath, settingsPath)
-
-	if err := migrationManager.SaveVersionedSettings(*cm.settings); err != nil {
-		return fmt.Errorf("failed to save versioned settings: %w", err)
-	}
-
-	return nil
+	return cm.settingsManager.Save()
 }
 
 // LoadConfig loads the config.json file containing MapleStory installations with migration and recovery
@@ -225,29 +195,23 @@ func (cm *ConfigManager) LoadError() error {
 
 // GetSettings returns the current settings
 func (cm *ConfigManager) GetSettings() *Settings {
-	return cm.settings
+	return cm.settingsManager.settings
 }
 
 // SetConfigPath updates the config file path in settings
 func (cm *ConfigManager) SetConfigPath(path string) error {
-	cm.settings.ConfigPath = path
 	cm.configPath = path
-	return cm.SaveSettings()
+	return cm.settingsManager.SetConfigPath(path)
 }
 
 // UpdateWindowState updates the window state in settings
 func (cm *ConfigManager) UpdateWindowState(x, y, width, height int) error {
-	cm.settings.Window.X = x
-	cm.settings.Window.Y = y
-	cm.settings.Window.Width = width
-	cm.settings.Window.Height = height
-	return cm.SaveSettings()
+	return cm.settingsManager.UpdateWindowState(x, y, width, height)
 }
 
 // SetMinimizeToTrayOnClose updates the minimize to tray setting
 func (cm *ConfigManager) SetMinimizeToTrayOnClose(minimize bool) error {
-	cm.settings.MinimizeToTrayOnClose = minimize
-	return cm.SaveSettings()
+	return cm.settingsManager.SetMinimizeToTrayOnClose(minimize)
 }
 
 // getSettingsPath returns the path to the settings.json file
