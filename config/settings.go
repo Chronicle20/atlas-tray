@@ -64,6 +64,13 @@ func (sm *SettingsManager) Load() error {
 		sm.settings.ConfigPath = defaultConfigPath
 	}
 
+	// Carry CS-2/CS-3 on every load, because CurrentSettingsVersion stays at 1
+	// and there is no migration step to do it once. This does not itself write:
+	// an existing file with no theme key is normalized in memory and only gains
+	// "theme":"light" on disk at the next settings write of any kind, which is
+	// how ConfigPath already behaves.
+	sm.settings.Theme = NormalizeTheme(sm.settings.Theme)
+
 	// Persist defaults for a first run so the file exists from the outset
 	if !settingsFileExists {
 		return sm.saveLocked()
@@ -175,6 +182,32 @@ func (sm *SettingsManager) SetMinimizeToTrayOnClose(minimize bool) error {
 	defer sm.mu.Unlock()
 
 	sm.settings.MinimizeToTrayOnClose = minimize
+	return sm.saveLocked()
+}
+
+// GetTheme returns the current theme preference. Load coerces the stored value,
+// so this is always "light", "dark", or "system".
+func (sm *SettingsManager) GetTheme() string {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
+	return sm.settings.Theme
+}
+
+// SetTheme validates and persists the theme preference. Validating here rather
+// than only in app.go means the invariant holds for every caller, including
+// tests and any future non-Wails entry point.
+func (sm *SettingsManager) SetTheme(theme string) error {
+	// Reject before taking the write lock so a bad value cannot leave a
+	// half-applied state behind.
+	if !IsValidTheme(theme) {
+		return fmt.Errorf("invalid theme %q: must be light, dark, or system", theme)
+	}
+
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	sm.settings.Theme = theme
 	return sm.saveLocked()
 }
 
