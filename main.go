@@ -79,7 +79,7 @@ func main() {
 	// Wiring order is load-bearing: Initialize builds the context menu, so both
 	// of these must be registered first. Doing it after Initialize fails
 	// silently — the menu item just never appears.
-	appService.SetQuitFunc(func() { app.Quit() })
+	appService.setQuitFunc(func() { app.Quit() })
 	if !appService.IsElevated() {
 		trayManager.SetRestartAsAdministratorCallback(func() {
 			if err := appService.RestartAsAdministrator(); err != nil {

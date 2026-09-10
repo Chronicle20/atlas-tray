@@ -422,6 +422,9 @@ func buildCommand(installation config.Installation, workingDir string) (*exec.Cm
 //
 // No lock may be held by the caller: the elevated path blocks for as long as
 // the UAC consent dialog is on screen.
+//
+// A nil error is a guarantee of a non-nil waiter; callers rely on this and do
+// not nil-check before calling waiter.PID().
 func (im *InstallationManager) start(installation config.Installation, workingDir, installationKey string) (processWaiter, bool, bool, error) {
 	// FR-14: an installation already known to need elevation skips the
 	// attempt that is guaranteed to fail. FR-32: it is not a first elevation
@@ -472,6 +475,12 @@ func (im *InstallationManager) start(installation config.Installation, workingDi
 	}
 
 	// FR-13: recorded only after the elevated launch actually succeeded.
+	//
+	// Known and accepted: two simultaneous first launches of the same
+	// installation can both reach this point (both get 740, both elevate,
+	// both mark needsElevation) and both return FirstElevation: true,
+	// producing two identical toasts. Benign — the user already saw two UAC
+	// prompts — and not worth serializing per key for.
 	im.markNeedsElevation(installationKey)
 	return waiter, true, true, nil
 }
@@ -553,8 +562,11 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 	log.Printf("Launched '%s' from region '%s' (PID: %d, Process ID: %s, elevated: %v)",
 		installation.Name, region, waiter.PID(), processID, elevated)
 
-	// Start enhanced monitoring with early failure detection
-	go im.monitorProcessWithEarlyFailureDetection(processID)
+	// Start enhanced monitoring with early failure detection. The waiter is
+	// passed directly rather than re-derived from a fresh im.processes lookup:
+	// see the comment on the not-found branch below for why that lookup alone
+	// cannot be trusted to still find this entry.
+	go im.monitorProcessWithEarlyFailureDetection(processID, waiter)
 
 	// Wait briefly to detect immediate startup failures
 	time.Sleep(100 * time.Millisecond)
@@ -671,7 +683,9 @@ func (im *InstallationManager) TerminateProcess(processID string) error {
 			process.Installation.Name)
 	}
 
-	// An elevated process has no *exec.Cmd; see the guard added in Task 6.
+	// An elevated process has no *exec.Cmd (it was started via ShellExecuteEx,
+	// which returns a handle rather than a Cmd), so it has no OS handle this
+	// method can signal or kill.
 	if process.Cmd == nil || process.Cmd.Process == nil {
 		return fmt.Errorf("process %s has no terminable OS handle", processID)
 	}
@@ -1155,8 +1169,13 @@ func (im *InstallationManager) categorizeRuntimeError(err error) *LaunchError {
 	}
 }
 
-// monitorProcessWithEarlyFailureDetection monitors a process with enhanced failure detection
-func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID string) {
+// monitorProcessWithEarlyFailureDetection monitors a process with enhanced
+// failure detection. waiter is the same waiter the caller just launched with;
+// it is passed explicitly, not re-derived solely from an im.processes lookup,
+// so a concurrent Shutdown that clears the map between the caller's insert and
+// this goroutine's own lookup cannot cause the waiter to go uncancelled (see
+// the not-found branch below).
+func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID string, waiter processWaiter) {
 	// This goroutine is not called from anywhere that can recover an unhandled
 	// panic - an uncaught panic here would take the whole process down with no
 	// visible error (the tray app has no console). Recover, log, and let the
@@ -1174,12 +1193,27 @@ func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID
 	im.processLock.RUnlock()
 
 	if !exists {
+		// Shutdown can run to completion — snapshotting GetRunningProcesses,
+		// finding nothing to cancel because this launch hadn't inserted yet,
+		// then unconditionally clearing im.processes — entirely inside the
+		// window between this launch's own insert and this goroutine's lookup
+		// above. When that happens the launched game is still running and
+		// independent (requirement 2.5), but nothing will ever call Wait() on
+		// its behalf, so cancel the waiter here to release its OS handle and
+		// any parked wait goroutine (FR-20) rather than stranding them for the
+		// lifetime of the game.
+		if waiter != nil {
+			waiter.Cancel()
+		}
 		return
 	}
 
 	// Exit detection goes through the waiter so an elevated process — which has
-	// no *exec.Cmd at all — feeds the same status transitions below.
-	waiter := process.exitWaiter()
+	// no *exec.Cmd at all — feeds the same status transitions below. Re-derived
+	// from the process found in the map (not the parameter) so tests that seed
+	// im.processes directly, without going through LaunchInstallation, keep
+	// working unchanged.
+	waiter = process.exitWaiter()
 	if waiter == nil {
 		log.Printf("Process %s has no way to observe termination; stopping monitoring", processID)
 		return

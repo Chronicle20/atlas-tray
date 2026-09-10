@@ -618,6 +618,8 @@ if (result.cancelled) return;                                  // FR-33: silence
 if (result.elevated && result.firstElevation) {
   toast({ variant: "default", title: "Launched with elevation",
           description: `${name} requires administrator rights — launched with elevation.` });
+} else if (result.elevated) {
+  return;                                                       // PRD §5: repeat elevated launch is silent
 } else {
   toast({ variant: "success", title: "Launch Successful", ... });   // existing behavior
 }

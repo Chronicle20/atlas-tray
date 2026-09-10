@@ -84,7 +84,7 @@ func TestMonitorProcessWithEarlyFailureDetectionRecoversFromPanic(t *testing.T) 
 
 	done := make(chan struct{})
 	go func() {
-		manager.monitorProcessWithEarlyFailureDetection(processID)
+		manager.monitorProcessWithEarlyFailureDetection(processID, nil)
 		close(done)
 	}()
 

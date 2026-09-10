@@ -238,9 +238,15 @@ func (a *App) SetTrayManager(trayManager *tray.TrayManager) {
 	a.trayManager = trayManager
 }
 
-// SetQuitFunc registers the application shutdown function. main.go must call
+// setQuitFunc registers the application shutdown function. main.go must call
 // this before trayManager.Initialize(), which builds the menu.
-func (a *App) SetQuitFunc(quit func()) {
+//
+// Unexported deliberately: a func() parameter is not representable in the
+// Wails v3 alpha.24 binding generator, which warns and renders it as `any`,
+// producing a callable-but-broken method on the JS surface. app.go and
+// main.go are both package main, so an unexported method still reaches its
+// one caller.
+func (a *App) setQuitFunc(quit func()) {
 	a.quitFunc = quit
 }
 

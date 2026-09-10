@@ -250,7 +250,7 @@ func TestMonitorSurvivesNilCmd(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		manager.monitorProcessWithEarlyFailureDetection("p1")
+		manager.monitorProcessWithEarlyFailureDetection("p1", nil)
 	}()
 
 	select {
@@ -332,6 +332,41 @@ func TestShutdownCancelsWaiters(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Shutdown did not cancel the in-flight wait")
+	}
+}
+
+// TestMonitorCancelsWaiterWhenProcessMissingFromMap covers FR-20 for the
+// specific window Shutdown's own cancel loop cannot see: a launch whose
+// process was inserted into im.processes, and then removed again (by a
+// concurrent Shutdown that snapshotted GetRunningProcesses before the insert
+// happened, then unconditionally cleared the map), before the monitor
+// goroutine's own lookup runs. Reproduced deterministically, without racing
+// the two goroutines against each other, by calling the monitor directly for
+// a process ID that was never in the map while holding the waiter it would
+// have been launched with.
+func TestMonitorCancelsWaiterWhenProcessMissingFromMap(t *testing.T) {
+	manager := NewInstallationManager(nil)
+	defer manager.Shutdown()
+
+	waiter := newFakeWaiter(time.Hour, nil, 4242)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		manager.monitorProcessWithEarlyFailureDetection("never-inserted", waiter)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("monitor did not return")
+	}
+
+	select {
+	case <-waiter.cancelled:
+		// Cancelled, as required.
+	default:
+		t.Error("waiter was not cancelled when its process was missing from the map")
 	}
 }
 
