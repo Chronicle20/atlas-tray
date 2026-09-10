@@ -437,17 +437,25 @@ export class ValidationUtils {
 }
 
 // Validation hooks for React components
+//
+// Every method below is bound to ValidationUtils. These are static methods that
+// call sibling statics through `this` (this.byteLength, this.isAbsolutePath).
+// Handing out the bare function reference re-binds `this` to the returned object
+// literal, where those helpers do not exist, so the first non-empty value typed
+// into any field threw "this.byteLength is not a function" from inside a
+// useEffect - an uncaught error that unmounts the React tree and leaves a blank
+// window.
 export const useValidation = () => {
   return {
-    validateInstallationName: ValidationUtils.validateInstallationName,
-    validateExecutablePath: ValidationUtils.validateExecutablePath,
-    validateArguments: ValidationUtils.validateArguments,
-    validateRegionName: ValidationUtils.validateRegionName,
-    validateInstallation: ValidationUtils.validateInstallation,
-    validateCustomIconFile: ValidationUtils.validateCustomIconFile,
-    sanitizeInstallationName: ValidationUtils.sanitizeInstallationName,
-    sanitizeRegionName: ValidationUtils.sanitizeRegionName,
-    sanitizePath: ValidationUtils.sanitizePath,
-    sanitizeArguments: ValidationUtils.sanitizeArguments
+    validateInstallationName: ValidationUtils.validateInstallationName.bind(ValidationUtils),
+    validateExecutablePath: ValidationUtils.validateExecutablePath.bind(ValidationUtils),
+    validateArguments: ValidationUtils.validateArguments.bind(ValidationUtils),
+    validateRegionName: ValidationUtils.validateRegionName.bind(ValidationUtils),
+    validateInstallation: ValidationUtils.validateInstallation.bind(ValidationUtils),
+    validateCustomIconFile: ValidationUtils.validateCustomIconFile.bind(ValidationUtils),
+    sanitizeInstallationName: ValidationUtils.sanitizeInstallationName.bind(ValidationUtils),
+    sanitizeRegionName: ValidationUtils.sanitizeRegionName.bind(ValidationUtils),
+    sanitizePath: ValidationUtils.sanitizePath.bind(ValidationUtils),
+    sanitizeArguments: ValidationUtils.sanitizeArguments.bind(ValidationUtils)
   }
 }
