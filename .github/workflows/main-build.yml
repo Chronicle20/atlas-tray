@@ -12,7 +12,7 @@ concurrency:
 
 env:
   APP_NAME: atlas-tray
-  GO_VERSION: '1.24'
+  GO_VERSION: '1.27'
   NODE_VERSION: '20'
   # Kept in step with github.com/wailsapp/wails/v3 in go.mod by the Renovate
   # custom manager in .github/renovate.json, and asserted equal in CI by the
