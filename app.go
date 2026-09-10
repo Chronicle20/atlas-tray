@@ -835,8 +835,18 @@ func (a *App) ValidateCustomIconData(base64Data string) *validation.ValidationRe
 func (a *App) OpenFilePickerDialog() (string, error) {
 	log.Println("Opening file picker dialog for executable selection")
 
+	// Dialogs moved onto the App in Wails v3 beta: the package-level
+	// application.OpenFileDialog() constructor is gone, and the dialog is now
+	// reached through the running application's DialogManager. Get() returns
+	// nil before the application is created (tests, or a bound method racing
+	// startup), which would otherwise panic on the field access below.
+	app := application.Get()
+	if app == nil {
+		return "", fmt.Errorf("failed to open file picker: application not initialized")
+	}
+
 	// Create file dialog with appropriate filters for executable files
-	dialog := application.OpenFileDialog()
+	dialog := app.Dialog.OpenFile()
 	dialog.SetTitle("Select MapleStory Executable")
 
 	// Add filters for executable files
