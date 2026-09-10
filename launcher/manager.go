@@ -435,7 +435,21 @@ func (im *InstallationManager) start(installation config.Installation, workingDi
 	// FR-11/FR-12: only error 740 gets here.
 	waiter, elevErr := im.elevatedLaunch(installation, workingDir)
 	if elevErr != nil {
-		return nil, false, false, elevErr
+		// A 1223 (user cancelled the UAC prompt) is returned un-joined and
+		// un-categorized. errorHasCode uses errors.As, which stops at the
+		// first match of the target type in the joined tree; err (740) is
+		// the same type and would be visited first, so joining here would
+		// make isElevationCancelled see 740 instead of 1223 and silently
+		// break the cancellation path. Keep it bare.
+		if isElevationCancelled(elevErr) {
+			return nil, false, false, elevErr
+		}
+		// Any other elevated-launch failure joins with the original 740 so
+		// categorizeStartupError still sees that elevation was required
+		// (isElevationRequired matches via errors.Is through the join) while
+		// the elevated attempt's own failure text is preserved in the
+		// error's Message/Details.
+		return nil, false, false, errors.Join(err, elevErr)
 	}
 
 	// FR-13: recorded only after the elevated launch actually succeeded.

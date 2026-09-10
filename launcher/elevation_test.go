@@ -425,7 +425,7 @@ func TestLaunchResultJSONTags(t *testing.T) {
 	result := LaunchResult{
 		ProcessID:      "NA_Game1_inst1_proc1",
 		Elevated:       true,
-		Cancelled:      true,
+		Cancelled:      false,
 		FirstElevation: true,
 	}
 
@@ -446,6 +446,25 @@ func TestLaunchResultJSONTags(t *testing.T) {
 	}
 	if len(raw) != 4 {
 		t.Errorf("marshalled LaunchResult has %d keys, want 4: %v", len(raw), raw)
+	}
+
+	// Distinct values per field, checked against the correct key, so a
+	// swapped tag (e.g. elevated <-> cancelled) fails even though the key
+	// set is unchanged.
+	wantValues := map[string]string{
+		"processId":      `"NA_Game1_inst1_proc1"`,
+		"elevated":       "true",
+		"cancelled":      "false",
+		"firstElevation": "true",
+	}
+	for key, want := range wantValues {
+		got, ok := raw[key]
+		if !ok {
+			continue // already reported above
+		}
+		if string(got) != want {
+			t.Errorf("marshalled key %q = %s, want %s", key, got, want)
+		}
 	}
 }
 
@@ -598,6 +617,60 @@ func TestElevationFallbackOrchestration(t *testing.T) {
 
 		if manager.needsElevation("NA_Game1") {
 			t.Error("FR-17: a cancelled launch must not record the installation as requiring elevation")
+		}
+	})
+
+	t.Run("a failed elevated launch joins both errors without poisoning the session", func(t *testing.T) {
+		manager, _ := newManager(t)
+
+		manager.startUnelevated = func(cmd *exec.Cmd) error {
+			return &os.PathError{Op: "fork/exec", Path: cmd.Path, Err: syscall.Errno(740)}
+		}
+		manager.elevatedLaunch = func(config.Installation, string) (processWaiter, error) {
+			return nil, syscall.Errno(5)
+		}
+
+		result, err := manager.LaunchInstallation("NA", 0)
+		if err == nil {
+			t.Fatal("LaunchInstallation succeeded, want an error")
+		}
+		if result != (LaunchResult{}) {
+			t.Errorf("result = %+v, want the zero value", result)
+		}
+		if manager.needsElevation("NA_Game1") {
+			t.Error("FR-17: a failed elevated launch must not record the installation as requiring elevation")
+		}
+
+		manager.processLock.RLock()
+		trackedProcesses := len(manager.processes)
+		manager.processLock.RUnlock()
+		if trackedProcesses != 0 {
+			t.Errorf("%d processes tracked after a failed elevated launch, want 0", trackedProcesses)
+		}
+
+		manager.counterLock.RLock()
+		counter := manager.instanceCounters["NA_Game1"]
+		manager.counterLock.RUnlock()
+		if counter != 0 {
+			t.Errorf("instance counter = %d after a failed elevated launch, want 0", counter)
+		}
+
+		// F1: the 740 that triggered the fallback must survive alongside the
+		// elevated attempt's own failure, joined rather than discarded, so
+		// categorizeStartupError still sees that elevation was required. The
+		// error LaunchInstallation returns has already been formatted into a
+		// user-facing string by categorizeStartupError, so the join is
+		// verified directly on start()'s output, which is where F1 lives.
+		installation, resolveErr := manager.resolveInstallation("NA", 0)
+		if resolveErr != nil {
+			t.Fatalf("resolveInstallation error = %v", resolveErr)
+		}
+		_, _, _, startErr := manager.start(installation, ".", "NA_Game1")
+		if !errors.Is(startErr, syscall.Errno(740)) {
+			t.Errorf("start error = %v, want it to satisfy errors.Is(err, syscall.Errno(740))", startErr)
+		}
+		if !errors.Is(startErr, syscall.Errno(5)) {
+			t.Errorf("start error = %v, want it to satisfy errors.Is(err, syscall.Errno(5))", startErr)
 		}
 	})
 }
