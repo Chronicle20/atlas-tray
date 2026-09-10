@@ -111,25 +111,28 @@ function App() {
   // Load configuration on component mount
   useEffect(() => {
     loadConfig();
-
-    IsElevated()
-      .then(setIsElevated)
-      .catch((err) => {
-        const errorMessage = err instanceof Error ? err.message : 'Failed to determine elevation state';
-        toast({
-          variant: "destructive",
-          title: "Elevation Check Failed",
-          description: errorMessage,
-        });
-        console.error('Could not determine elevation state:', err);
-        // Degrade to offering the restart-as-admin action rather than hiding
-        // it: RestartAsAdministrator is a documented no-op when already
-        // elevated, so showing it to an elevated user is harmless, but
-        // hiding it from an unelevated user with a failed probe removes
-        // their only path to elevation.
-        setIsElevated(false);
-      });
+    loadElevationState();
   }, []);
+
+  const loadElevationState = async () => {
+    try {
+      setIsElevated(await IsElevated());
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to determine elevation state';
+      toast({
+        variant: "destructive",
+        title: "Elevation Check Failed",
+        description: errorMessage,
+      });
+      console.error('Could not determine elevation state:', err);
+      // Degrade to offering the restart-as-admin action rather than hiding
+      // it: RestartAsAdministrator is a documented no-op when already
+      // elevated, so showing it to an elevated user is harmless, but
+      // hiding it from an unelevated user with a failed probe removes
+      // their only path to elevation.
+      setIsElevated(false);
+    }
+  };
 
   const loadConfig = async () => {
     setLoading(true);

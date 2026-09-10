@@ -1,0 +1,52 @@
+{
+  "scope": ["frontend/src/App.tsx"],
+  "date": "2026-09-10",
+  "build": "blocked",
+  "buildNote": "wails3 unavailable (missing pkg-config), frontend/bindings/ gitignored and absent, node_modules absent; npm run build cannot execute. Manual type-check performed against Go source (app.go, launcher/manager.go) as a substitute; no type mismatches found. CI's real tsc run remains authoritative.",
+  "testRunner": "none",
+  "overallStatus": "needs-work",
+  "checks": [
+    { "id": "FE-B1", "name": "No HTTP/data-fetching library", "status": "pass", "evidence": "frontend/src/App.tsx:5 only adds binding imports; no fetch/axios/react-query/swr in diff" },
+    { "id": "FE-B2", "name": "Types from generated models", "status": "pass", "evidence": "frontend/src/App.tsx:158 result type inferred from LaunchInstallation binding, no local LaunchResult/Installation/Config redeclaration" },
+    { "id": "FE-B3", "name": "Bindings not hand-edited", "status": "n/a", "evidence": "frontend/bindings/ absent from git diff --stat b51dd42..3966c7b" },
+    { "id": "FE-B4", "name": "Every bound call awaited in try/catch", "status": "fail", "evidence": "frontend/src/App.tsx:115-131 IsElevated() used via .then/.catch promise chain inside non-async useEffect callback, not awaited/try-catch; other new calls (App.tsx:152-206, App.tsx:208-228) correctly use await+try/catch/finally" },
+    { "id": "FE-B5", "name": "Failures surface as toast", "status": "pass", "evidence": "frontend/src/App.tsx:119-123 (IsElevated), App.tsx:216-220 (RestartAsAdministrator), App.tsx:197-201 (LaunchInstallation, unchanged)" },
+    { "id": "FE-B6", "name": "Pending state cleared in finally", "status": "pass", "evidence": "frontend/src/App.tsx:222-227 restartingAsAdmin cleared in finally; App.tsx:203-205 launching cleared in finally including new early-return branches" },
+    { "id": "FE-B7", "name": "State re-read after mutation", "status": "n/a", "evidence": "LaunchInstallation/RestartAsAdministrator/IsElevated do not mutate persisted config per design.md section 4.6-4.8; no GetConfig() expected" },
+    { "id": "FE-B8", "name": "Event listeners unregistered", "status": "n/a", "evidence": "no Events.On added or modified by this diff" },
+    { "id": "FE-C1", "name": "Explicit props interface", "status": "n/a", "evidence": "no new component in this diff" },
+    { "id": "FE-C2", "name": "Named function component export", "status": "n/a", "evidence": "App remains sole default export, frontend/src/App.tsx:478" },
+    { "id": "FE-C3", "name": "Boolean prop defaults in destructuring", "status": "n/a", "evidence": "no new component props introduced" },
+    { "id": "FE-C4", "name": "No data fetching in leaf components", "status": "n/a", "evidence": "new binding calls live in App.tsx, the root state owner" },
+    { "id": "FE-C5", "name": "Dialog state paired with nullable payload", "status": "n/a", "evidence": "no new dialog state" },
+    { "id": "FE-C6", "name": "One dialog per operation", "status": "n/a", "evidence": "no new dialog added" },
+    { "id": "FE-C7", "name": "Destructive actions confirmed", "status": "n/a", "evidence": "RestartAsAdministrator is not modeled as destructive in PRD FR-25-FR-30 or design 4.7-4.8; no confirmation specified" },
+    { "id": "FE-C8", "name": "Reordering within-region only", "status": "n/a", "evidence": "reorder logic untouched" },
+    { "id": "FE-C9", "name": "Stable unique sortableId", "status": "n/a", "evidence": "not touched by this diff" },
+    { "id": "FE-C10", "name": "Icon fallback rendered", "status": "n/a", "evidence": "new ShieldAlert icon (App.tsx:369) is a static lucide-react icon, not backend-supplied artwork requiring fallback" },
+    { "id": "FE-V1", "name": "TS validation rules match Go", "status": "n/a", "evidence": "src/lib/validation.ts untouched" },
+    { "id": "FE-V2", "name": "Errors accumulate", "status": "n/a", "evidence": "no new validator" },
+    { "id": "FE-V3", "name": "Errors rendered per field", "status": "n/a", "evidence": "no new form" },
+    { "id": "FE-V4", "name": "Submit disabled while in flight", "status": "pass", "evidence": "frontend/src/App.tsx:364 disabled={restartingAsAdmin} on new restart-as-admin button" },
+    { "id": "FE-V5", "name": "Dialog closes only after success", "status": "n/a", "evidence": "no dialog in this diff" },
+    { "id": "FE-V6", "name": "File selection via backend picker", "status": "n/a", "evidence": "no file input touched" },
+    { "id": "FE-S1", "name": "Classes composed with cn()", "status": "warn", "evidence": "frontend/src/App.tsx:365,369 static className strings not run through cn(); consistent with pre-existing sibling buttons at App.tsx:378,385, not a regression" },
+    { "id": "FE-S2", "name": "className forwarded last in cn()", "status": "n/a", "evidence": "no cn() call added" },
+    { "id": "FE-S3", "name": "shadcn primitives reused", "status": "pass", "evidence": "frontend/src/App.tsx:360-371 uses <Button> from @/components/ui/button" },
+    { "id": "FE-S4", "name": "New variants via cva", "status": "pass", "evidence": "reuses existing variant=\"outline\" size=\"sm\" combination, App.tsx:362-363, no one-off style" },
+    { "id": "FE-S5", "name": "No inline style objects", "status": "pass", "evidence": "grep -n \"style={{\" frontend/src/App.tsx returns no matches" },
+    { "id": "FE-S6", "name": "No speculative breakpoints", "status": "pass", "evidence": "no sm:/md:/lg: class added in this diff" }
+  ],
+  "unverified": [
+    "Restart-as-admin button visibility toggle on elevated vs non-elevated Windows session",
+    "Elevation toast firing exactly once per installation per session (firstElevation bookkeeping)",
+    "UAC-decline path producing no toast",
+    "IsElevated() rejection fallback to isElevated=false",
+    "Restart-as-admin click behavior: exit on accept, stay running with button re-enabled on decline/error"
+  ],
+  "blocking": [],
+  "nonBlocking": [
+    "FE-B4: App.tsx:115-131 IsElevated() call uses .then/.catch instead of async/await+try/catch, inconsistent with every other bound call in the file; toast still fires correctly on rejection so no user-facing defect",
+    "FE-S1: header buttons (old and new) never route static className strings through cn(); pre-existing pattern, not a regression"
+  ]
+}

@@ -67,7 +67,7 @@ Linux syscalls, so no real Linux error can be misclassified.
   - `const errElevationRequired = syscall.Errno(740)`, `const errElevationCancelled = syscall.Errno(1223)`
   - `LaunchErrorElevationRequired`, `LaunchErrorElevationCancelled` (`LaunchErrorType`)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Create `launcher/elevation_test.go`:
 
@@ -225,7 +225,7 @@ func TestElevationErrorTypeOrdinalsAreAppended(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -run 'Elevation|CategorizeStartupError' -v
@@ -233,7 +233,7 @@ go test -tags=dev ./launcher -count=1 -run 'Elevation|CategorizeStartupError' -v
 
 Expected: FAIL — `undefined: isElevationRequired`, `undefined: LaunchErrorElevationRequired`.
 
-- [ ] **Step 3: Create `launcher/elevation.go`**
+- [x] **Step 3: Create `launcher/elevation.go`**
 
 ```go
 package launcher
@@ -288,7 +288,7 @@ func isElevationCancelled(err error) bool {
 }
 ```
 
-- [ ] **Step 4: Append the enum members in `launcher/manager.go`**
+- [x] **Step 4: Append the enum members in `launcher/manager.go`**
 
 In the `const` block ending at `LaunchErrorDirectoryNotFound` (around line 115), append:
 
@@ -310,7 +310,7 @@ In `LaunchErrorType.String()`, add before `default:`:
 		return "Elevation Cancelled"
 ```
 
-- [ ] **Step 5: Put the numeric check first in `categorizeStartupError`**
+- [x] **Step 5: Put the numeric check first in `categorizeStartupError`**
 
 Replace the body of `categorizeStartupError` (`launcher/manager.go:748`) from its
 `errorType := ...` declarations through the end of the substring ladder with:
@@ -362,7 +362,7 @@ func (im *InstallationManager) categorizeStartupError(err error, executablePath 
 }
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -race
@@ -371,7 +371,7 @@ GOOS=windows go build ./launcher/
 
 Expected: PASS for the whole `launcher` package (the pre-existing tests included), and a clean Windows cross-compile.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add launcher/elevation.go launcher/elevation_test.go launcher/manager.go
@@ -414,7 +414,7 @@ changes for existing launches.
   - `ProcessInfo.Elevated bool \`json:"elevated"\``
   - `var errWaitAbandoned = errors.New("stopped tracking process")`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `launcher/elevation_test.go`:
 
@@ -601,7 +601,7 @@ func TestShutdownCancelsWaiters(t *testing.T) {
 Add to the import block of `launcher/elevation_test.go`: `"sync"`, `"time"`, and
 `"github.com/Chronicle20/atlas-tray/config"`.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -run 'ExitCode|Monitor|ToInfo|ShutdownCancels' -v
@@ -609,7 +609,7 @@ go test -tags=dev ./launcher -count=1 -run 'ExitCode|Monitor|ToInfo|ShutdownCanc
 
 Expected: FAIL — `undefined: errWaitAbandoned`, `unknown field waiter`, `unknown field Elevated`.
 
-- [ ] **Step 3: Add the waiter types to `launcher/manager.go`**
+- [x] **Step 3: Add the waiter types to `launcher/manager.go`**
 
 Insert after the `Process` struct definition:
 
@@ -692,7 +692,7 @@ func (e exitCodeError) ExitCode() int { return e.code }
 
 Add `"errors"` to the `launcher/manager.go` import block.
 
-- [ ] **Step 4: Add the fields and the `exitWaiter` accessor**
+- [x] **Step 4: Add the fields and the `exitWaiter` accessor**
 
 In `Process` (`launcher/manager.go:34`), after `Cmd *exec.Cmd`:
 
@@ -727,7 +727,7 @@ func (p *Process) exitWaiter() processWaiter {
 }
 ```
 
-- [ ] **Step 5: Remove the unguarded `Cmd` dereferences**
+- [x] **Step 5: Remove the unguarded `Cmd` dereferences**
 
 In `ToInfo` (`launcher/manager.go:65`), replace the `if p.Cmd != nil && p.Cmd.Process != nil` block with:
 
@@ -793,7 +793,7 @@ In `TerminateProcess` (`launcher/manager.go:355`), guard the dereference:
 
 (unindent the former `if process.Cmd.Process != nil {` body by one level and drop that `if`).
 
-- [ ] **Step 6: Cancel live waiters in `Shutdown`**
+- [x] **Step 6: Cancel live waiters in `Shutdown`**
 
 In `Shutdown` (`launcher/manager.go:381`), before the `im.processLock.Lock()` that
 clears the map, add:
@@ -811,7 +811,7 @@ clears the map, add:
 	}
 ```
 
-- [ ] **Step 7: Run the tests to verify they pass**
+- [x] **Step 7: Run the tests to verify they pass**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -race
@@ -820,7 +820,7 @@ GOOS=windows go build ./launcher/
 
 Expected: PASS, including the pre-existing `manager_test.go`, `race_test.go`, `shutdown_test.go`, and `error_handling_test.go`.
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add launcher/manager.go launcher/elevation_test.go
@@ -863,7 +863,7 @@ task that leaves the Windows build broken is a task that breaks CI.
   - `func isProcessElevated() bool`
   - `func runasSelf(exePath string) error`
 
-- [ ] **Step 1: Write the failing non-Windows test**
+- [x] **Step 1: Write the failing non-Windows test**
 
 Create `launcher/elevate_other_test.go`:
 
@@ -906,7 +906,7 @@ func TestIsProcessElevatedFalseOnNonWindows(t *testing.T) {
 }
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -run 'NonWindows' -v
@@ -914,7 +914,7 @@ go test -tags=dev ./launcher -count=1 -run 'NonWindows' -v
 
 Expected: FAIL — `undefined: elevatedLaunch`, `undefined: ErrElevationUnsupported`.
 
-- [ ] **Step 3: Create `launcher/elevate_other.go`**
+- [x] **Step 3: Create `launcher/elevate_other.go`**
 
 ```go
 //go:build !windows
@@ -947,7 +947,7 @@ func isProcessElevated() bool { return false }
 func runasSelf(exePath string) error { return ErrElevationUnsupported }
 ```
 
-- [ ] **Step 4: Run the non-Windows test to verify it passes**
+- [x] **Step 4: Run the non-Windows test to verify it passes**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -run 'NonWindows' -v
@@ -955,7 +955,7 @@ go test -tags=dev ./launcher -count=1 -run 'NonWindows' -v
 
 Expected: PASS.
 
-- [ ] **Step 5: Create `launcher/elevate_windows.go`**
+- [x] **Step 5: Create `launcher/elevate_windows.go`**
 
 ```go
 //go:build windows
@@ -1256,7 +1256,7 @@ func runasSelf(exePath string) error {
 
 Add `"log"` to the import block of this file.
 
-- [ ] **Step 6: Promote `golang.org/x/sys` to a direct dependency**
+- [x] **Step 6: Promote `golang.org/x/sys` to a direct dependency**
 
 ```bash
 go mod tidy
@@ -1265,7 +1265,7 @@ git diff go.mod
 
 Expected: `golang.org/x/sys v0.31.0` moves out of the `// indirect` require block into the direct one. Do not upgrade the version.
 
-- [ ] **Step 7: Write the Windows-tagged tests**
+- [x] **Step 7: Write the Windows-tagged tests**
 
 Create `launcher/elevate_windows_test.go`:
 
@@ -1365,7 +1365,7 @@ func TestShellExecuteInfoSizeMatchesArchitecture(t *testing.T) {
 
 Add `"unsafe"` to this test file's import block.
 
-- [ ] **Step 8: Type-check the Windows files from WSL**
+- [x] **Step 8: Type-check the Windows files from WSL**
 
 ```bash
 GOOS=windows go build ./launcher/
@@ -1375,7 +1375,7 @@ go test -tags=dev ./launcher -count=1 -race
 
 Expected: all clean. `GOOS=windows go vet` type-checks the Windows-tagged test file too — that is the only feedback available here for `elevate_windows_test.go`.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add launcher/elevate_windows.go launcher/elevate_other.go \
@@ -1420,7 +1420,7 @@ that is Task 5.
   - `func buildCommand(installation config.Installation, workingDir string) (*exec.Cmd, error)`
   - `func (im *InstallationManager) start(installation config.Installation, workingDir, installationKey string) (processWaiter, bool, bool, error)`
 
-- [ ] **Step 1: Write the failing lock-scope test**
+- [x] **Step 1: Write the failing lock-scope test**
 
 Append to `launcher/elevation_test.go`. This is the only automated proof that a
 UAC dialog cannot stall the app, and it is the regression test for this refactor:
@@ -1513,7 +1513,7 @@ func TestLaunchResultCarriesProcessID(t *testing.T) {
 
 Add `"os/exec"` to `launcher/elevation_test.go`'s imports.
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -run 'ConfigLock|LaunchResult' -v
@@ -1521,7 +1521,7 @@ go test -tags=dev ./launcher -count=1 -run 'ConfigLock|LaunchResult' -v
 
 Expected: FAIL — `manager.startUnelevated undefined`, `result.ProcessID undefined`.
 
-- [ ] **Step 3: Add `LaunchResult` and the seam field**
+- [x] **Step 3: Add `LaunchResult` and the seam field**
 
 In `launcher/manager.go`, after the `ProcessInfo` definition:
 
@@ -1556,7 +1556,7 @@ In `NewInstallationManager`'s returned literal:
 		startUnelevated:  func(cmd *exec.Cmd) error { return cmd.Start() },
 ```
 
-- [ ] **Step 4: Split `LaunchInstallation` into phases**
+- [x] **Step 4: Split `LaunchInstallation` into phases**
 
 Replace `LaunchInstallation` (`launcher/manager.go:184-306`) entirely with:
 
@@ -1749,7 +1749,7 @@ func cmdOf(waiter processWaiter) *exec.Cmd {
 }
 ```
 
-- [ ] **Step 5: Update the 14 test call sites**
+- [x] **Step 5: Update the 14 test call sites**
 
 `launcher/race_test.go:68` and `:97` already discard the first return value — no change needed, but re-run them.
 
@@ -1785,7 +1785,7 @@ func cmdOf(waiter processWaiter) *exec.Cmd {
 return to `result` and add `processID := result.ProcessID` immediately after the
 error check, leaving the rest of each test as-is.
 
-- [ ] **Step 6: Run the full suite**
+- [x] **Step 6: Run the full suite**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -race
@@ -1794,7 +1794,7 @@ GOOS=windows go build ./launcher/
 
 Expected: PASS, including `TestLaunchDoesNotHoldConfigLockWhileStarting`.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add launcher/manager.go launcher/manager_test.go launcher/race_test.go \
@@ -1831,7 +1831,7 @@ EOF
   - `func (im *InstallationManager) needsElevation(installationKey string) bool`
   - `func (im *InstallationManager) markNeedsElevation(installationKey string)`
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `launcher/elevation_test.go`:
 
@@ -2045,7 +2045,7 @@ func (w *noopWaiter) Cancel()     { w.once.Do(func() { close(w.done) }) }
 
 Add `"os"` and `"syscall"` to `launcher/race_test.go`'s imports.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -run 'ElevationFallback|ElevationSetIsRaceFree' -v
@@ -2053,7 +2053,7 @@ go test -tags=dev ./launcher -count=1 -run 'ElevationFallback|ElevationSetIsRace
 
 Expected: FAIL — `manager.elevatedLaunch undefined`, `manager.needsElevation undefined`.
 
-- [ ] **Step 3: Add the elevation set and the elevated seam**
+- [x] **Step 3: Add the elevation set and the elevated seam**
 
 In `InstallationManager`:
 
@@ -2102,7 +2102,7 @@ func (im *InstallationManager) markNeedsElevation(installationKey string) {
 }
 ```
 
-- [ ] **Step 4: Give `start` the fallback**
+- [x] **Step 4: Give `start` the fallback**
 
 Replace the `start` body from Task 4 with:
 
@@ -2154,7 +2154,7 @@ func (im *InstallationManager) start(installation config.Installation, workingDi
 }
 ```
 
-- [ ] **Step 5: Handle cancellation in `LaunchInstallation`**
+- [x] **Step 5: Handle cancellation in `LaunchInstallation`**
 
 In phase 3 of `LaunchInstallation`, replace the error branch with:
 
@@ -2173,7 +2173,7 @@ In phase 3 of `LaunchInstallation`, replace the error branch with:
 	}
 ```
 
-- [ ] **Step 6: Run the tests to verify they pass**
+- [x] **Step 6: Run the tests to verify they pass**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -race
@@ -2182,7 +2182,7 @@ GOOS=windows go build ./launcher/
 
 Expected: PASS.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add launcher/manager.go launcher/elevation_test.go launcher/race_test.go
@@ -2219,7 +2219,7 @@ exists to make a future UI correct.
 - Consumes: `Process.Elevated` (Task 2), `isProcessElevated` (Task 3).
 - Produces: `InstallationManager.selfElevated func() bool` (seam, defaults to `isProcessElevated`).
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Append to `launcher/elevation_test.go`:
 
@@ -2286,7 +2286,7 @@ func TestTerminateElevatedProcessFromElevatedLauncher(t *testing.T) {
 
 Add `"strings"` to `launcher/elevation_test.go`'s imports.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -run 'TerminateElevated' -v
@@ -2294,7 +2294,7 @@ go test -tags=dev ./launcher -count=1 -run 'TerminateElevated' -v
 
 Expected: FAIL — `manager.selfElevated undefined`.
 
-- [ ] **Step 3: Add the seam and the guard**
+- [x] **Step 3: Add the seam and the guard**
 
 In `InstallationManager`:
 
@@ -2324,7 +2324,7 @@ In `TerminateProcess`, immediately after the `process.Status != ProcessStatusRun
 	}
 ```
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 ```bash
 go test -tags=dev ./launcher -count=1 -race
@@ -2333,7 +2333,7 @@ GOOS=windows go build ./launcher/
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add launcher/manager.go launcher/elevation_test.go
@@ -2374,7 +2374,7 @@ that CI on `windows-latest` is the first real check.**
   - `func (a *App) RestartAsAdministrator() error`
   - `func (a *App) SetQuitFunc(quit func())`
 
-- [ ] **Step 1: Export the three launcher entry points**
+- [x] **Step 1: Export the three launcher entry points**
 
 Add to `launcher/elevation.go`:
 
@@ -2401,7 +2401,7 @@ func RunasSelf(exePath string) error { return runasSelf(exePath) }
 In `NewInstallationManager`, change the `selfElevated` default from
 `isProcessElevated` to `IsProcessElevated` so the memoized value is shared.
 
-- [ ] **Step 2: Add `quitFunc` to `App` and change `LaunchInstallation`**
+- [x] **Step 2: Add `quitFunc` to `App` and change `LaunchInstallation`**
 
 In the `App` struct (`app.go:17`):
 
@@ -2459,7 +2459,7 @@ Change `RetryFailedProcess`'s signature and its three early returns
 func (a *App) RetryFailedProcess(processID string) (launcher.LaunchResult, error) {
 ```
 
-- [ ] **Step 3: Add `IsElevated` and `RestartAsAdministrator`**
+- [x] **Step 3: Add `IsElevated` and `RestartAsAdministrator`**
 
 Add to `app.go` after `TerminateProcess`:
 
@@ -2511,7 +2511,7 @@ func (a *App) RestartAsAdministrator() error {
 
 Add `"os"` to `app.go`'s import block.
 
-- [ ] **Step 4: Verify formatting and vet what can be vetted**
+- [x] **Step 4: Verify formatting and vet what can be vetted**
 
 ```bash
 gofmt -l app.go launcher/
@@ -2525,7 +2525,7 @@ Expected: `gofmt -l` prints nothing; the launcher builds for both platforms.
 `pkg-config` reason — confirm the failure text is the cgo/pkg-config one and not
 a compile error in your changes.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add app.go launcher/manager.go launcher/elevation.go
@@ -2561,7 +2561,7 @@ anywhere.
 - Consumes: `App.IsElevated`, `App.RestartAsAdministrator`, `App.SetQuitFunc` (Task 7).
 - Produces: `func (t *TrayManager) SetRestartAsAdministratorCallback(callback func())`
 
-- [ ] **Step 1: Add the callback field and setter to `tray/tray.go`**
+- [x] **Step 1: Add the callback field and setter to `tray/tray.go`**
 
 In `TrayManager`:
 
@@ -2588,7 +2588,7 @@ func (t *TrayManager) SetRestartAsAdministratorCallback(callback func()) {
 }
 ```
 
-- [ ] **Step 2: Add the menu item in `Initialize`**
+- [x] **Step 2: Add the menu item in `Initialize`**
 
 In `Initialize`, between the "Open Launcher" item and `menu.AddSeparator()`:
 
@@ -2604,7 +2604,7 @@ In `Initialize`, between the "Open Launcher" item and `menu.AddSeparator()`:
 	}
 ```
 
-- [ ] **Step 3: Wire it in `main.go` before `Initialize()`**
+- [x] **Step 3: Wire it in `main.go` before `Initialize()`**
 
 Replace `main.go:76-80` with:
 
@@ -2630,7 +2630,7 @@ Replace `main.go:76-80` with:
 	}
 ```
 
-- [ ] **Step 4: Verify formatting**
+- [x] **Step 4: Verify formatting**
 
 ```bash
 gofmt -l main.go tray/tray.go
@@ -2640,7 +2640,7 @@ GOOS=windows go build ./launcher/
 Expected: `gofmt -l` prints nothing. `tray` and the root package still do not
 build on WSL for the pre-existing `pkg-config` reason; say so in the report.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add main.go tray/tray.go
@@ -2675,7 +2675,7 @@ error is a test failure.
 - Consumes: `App.LaunchInstallation`, `App.IsElevated`, `App.RestartAsAdministrator` (Task 7).
 - Produces: nothing downstream.
 
-- [ ] **Step 1: Regenerate the bindings**
+- [x] **Step 1: Regenerate the bindings**
 
 ```bash
 wails3 generate bindings
@@ -2689,7 +2689,7 @@ and exports `IsElevated` and `RestartAsAdministrator`.
 If `wails3` is not on PATH, install it per the project Taskfile and retry. Do
 not hand-edit generated files.
 
-- [ ] **Step 2: Update the imports and add elevation state in `App.tsx`**
+- [x] **Step 2: Update the imports and add elevation state in `App.tsx`**
 
 Line 4 — add the icon:
 
@@ -2724,7 +2724,7 @@ In the startup `useEffect` that calls `loadConfig`, add:
       });
 ```
 
-- [ ] **Step 3: Consume `LaunchResult` in `handleLaunch`**
+- [x] **Step 3: Consume `LaunchResult` in `handleLaunch`**
 
 Replace the `try` block body of `handleLaunch` (`frontend/src/App.tsx:135-145`):
 
@@ -2770,7 +2770,7 @@ Replace the `try` block body of `handleLaunch` (`frontend/src/App.tsx:135-145`):
 
 The `catch` and `finally` branches are unchanged.
 
-- [ ] **Step 4: Add the header restart button**
+- [x] **Step 4: Add the header restart button**
 
 Add a handler next to the other handlers (after `handleLaunch`):
 
@@ -2810,7 +2810,7 @@ In the header's button group (`frontend/src/App.tsx:288`), before the Refresh bu
           )}
 ```
 
-- [ ] **Step 5: Build the frontend**
+- [x] **Step 5: Build the frontend**
 
 ```bash
 cd frontend && npm run build
@@ -2820,7 +2820,7 @@ Expected: `tsc` reports no errors and Vite completes the build. A type error
 here means the bindings are stale or the result shape does not match — fix it
 rather than casting past it.
 
-- [ ] **Step 6: Run the full Go suite one more time**
+- [x] **Step 6: Run the full Go suite one more time**
 
 ```bash
 cd .. && go test -tags=dev ./launcher -count=1 -race
@@ -2830,7 +2830,7 @@ gofmt -l app.go main.go tray/ launcher/
 
 Expected: PASS, clean cross-compile, no formatting output.
 
-- [ ] **Step 7: Commit**
+- [x] **Step 7: Commit**
 
 ```bash
 git add frontend/bindings frontend/src/App.tsx
@@ -2895,3 +2895,40 @@ signatures in both platform files and are consumed under those names in Tasks 5
 and 7; `LaunchResult`'s four fields keep the same names and JSON tags from Task 4
 through Task 9; `needsElevation`/`markNeedsElevation` (Task 5) are used only
 within Task 5's own code and its tests.
+
+---
+
+## Errata
+
+Two statements in this plan were found to be wrong during execution. Both are
+recorded here rather than silently edited, so the reasoning above stays readable.
+
+1. **The `frontend/bindings/` row in the File Structure table is wrong.** That
+   directory is gitignored (`.gitignore:47`) and untracked, so Task 9's
+   `wails3 generate bindings` step produces nothing committable. CI regenerates
+   it before every frontend build (`.github/workflows/pr-build.yml:60,132`).
+   `wails3` also cannot be installed on WSL — it needs the same `pkg-config`
+   the webview cgo deps need.
+
+2. **The Global Constraints are right that the root package and `tray` do not
+   build *natively* on WSL, but wrong that this leaves them unverifiable.**
+   `pkg-config` is required only for the Linux cgo path; cross-compiling with
+   cgo disabled compiles and type-checks `app.go`, `main.go`, and `tray/` on
+   WSL. These were used as the standing check for Tasks 7-9:
+
+   ```bash
+   GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags=dev -o /dev/null ./...
+   GOOS=windows CGO_ENABLED=0 go vet -tags=dev ./...
+   ```
+
+   Only *running* the tests for those packages remains impossible here.
+   `CLAUDE.md`'s "Platform Reality" section carries the same incorrect claim and
+   should be corrected separately.
+
+3. **Task 5 Step 4 was overridden.** The step returned the bare `elevErr` when
+   an elevated fallback failed, discarding the original errno 740 that triggered
+   the fallback. That contradicts the global constraint that both error sources
+   survive, so the implementation returns `errors.Join(err, elevErr)` instead.
+   The cancellation (1223) path deliberately stays un-joined: `errors.As` stops
+   at the first match of the target type, and the 740 would be visited first,
+   making `isElevationCancelled` see the wrong errno.
