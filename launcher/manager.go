@@ -114,6 +114,11 @@ const (
 	LaunchErrorEarlyTermination
 	LaunchErrorTimeout
 	LaunchErrorDirectoryNotFound
+	// Appended, never inserted: LaunchErrorType is serialized as an integer in
+	// LaunchError.Type, so moving an existing member relabels every error
+	// already recorded against it.
+	LaunchErrorElevationRequired
+	LaunchErrorElevationCancelled
 )
 
 // String returns a human-readable string representation of the launch error type
@@ -133,6 +138,10 @@ func (e LaunchErrorType) String() string {
 		return "Startup Timeout"
 	case LaunchErrorDirectoryNotFound:
 		return "Directory Not Found"
+	case LaunchErrorElevationRequired:
+		return "Elevation Required"
+	case LaunchErrorElevationCancelled:
+		return "Elevation Cancelled"
 	default:
 		return "Unknown Error"
 	}
@@ -752,15 +761,31 @@ func (im *InstallationManager) categorizeStartupError(err error, executablePath 
 	suggestion := "Try running the executable directly to identify the issue"
 	retryable := true
 
+	// Numeric classification runs BEFORE the substring ladder, and must stay
+	// there. The ladder's first branch matches "permission" or "access", and a
+	// localized ERROR_ELEVATION_REQUIRED message can contain either — which
+	// would report an elevation failure as Permission Denied and prevent the
+	// fallback from ever firing.
+	switch {
+	case isElevationRequired(err):
+		errorType = LaunchErrorElevationRequired
+		suggestion = "This installation requires administrator rights"
+
+	case isElevationCancelled(err):
+		errorType = LaunchErrorElevationCancelled
+		suggestion = "Approve the User Account Control prompt to launch this installation"
+
 	// Categorize based on error message content
-	if strings.Contains(strings.ToLower(errorMsg), "permission") || strings.Contains(strings.ToLower(errorMsg), "access") {
+	case strings.Contains(strings.ToLower(errorMsg), "permission") || strings.Contains(strings.ToLower(errorMsg), "access"):
 		errorType = LaunchErrorPermissionDenied
 		suggestion = "Check file permissions or try running as administrator"
-	} else if strings.Contains(strings.ToLower(errorMsg), "not found") || strings.Contains(strings.ToLower(errorMsg), "no such file") {
+
+	case strings.Contains(strings.ToLower(errorMsg), "not found") || strings.Contains(strings.ToLower(errorMsg), "no such file"):
 		errorType = LaunchErrorExecutableNotFound
 		suggestion = "Verify the executable path is correct"
 		retryable = false
-	} else if strings.Contains(strings.ToLower(errorMsg), "directory") {
+
+	case strings.Contains(strings.ToLower(errorMsg), "directory"):
 		errorType = LaunchErrorDirectoryNotFound
 		suggestion = "Ensure the game installation directory exists"
 	}
