@@ -16,6 +16,12 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [launching, setLaunching] = useState<string | null>(null);
   const { toast } = useToast();
+
+  // Bumped on every config reload so each row refetches its icon. Necessary
+  // because UploadCustomIcon writes `${name}_icon.png`: re-uploading for an
+  // unchanged name produces an identical icon path, so nothing in the
+  // installation object changes even though the file on disk did.
+  const [iconRefreshToken, setIconRefreshToken] = useState(0);
   
   // Dialog states
   const [addDialogOpen, setAddDialogOpen] = useState(false);
@@ -114,6 +120,7 @@ function App() {
     try {
       const loadedConfig = await GetConfig();
       setConfig(loadedConfig || {});
+      setIconRefreshToken((token) => token + 1);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to load configuration';
       toast({
@@ -332,6 +339,7 @@ function App() {
                   onRenameRegion={handleRenameRegion}
                   existingRegions={sortedRegions}
                   launching={launching}
+                  iconRefreshToken={iconRefreshToken}
                 />
               ))}
             </div>

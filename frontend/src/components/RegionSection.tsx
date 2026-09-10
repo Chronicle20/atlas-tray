@@ -28,18 +28,20 @@ interface RegionSectionProps {
   onRenameRegion?: (oldName: string, newName: string) => Promise<void>;
   existingRegions?: string[];
   launching?: string | null;
+  iconRefreshToken?: number;
 }
 
-export function RegionSection({ 
-  region, 
-  installations, 
-  onLaunch, 
-  onEdit, 
+export function RegionSection({
+  region,
+  installations,
+  onLaunch,
+  onEdit,
   onDelete,
   onReorder,
   onRenameRegion,
   existingRegions = [],
-  launching
+  launching,
+  iconRefreshToken = 0,
 }: RegionSectionProps) {
   const [isExpanded, setIsExpanded] = useState(true);
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
@@ -142,6 +144,7 @@ export function RegionSection({
                       onDelete={onDelete}
                       isLaunching={launching === `${region}-${index}`}
                       isDraggable={true}
+                      iconRefreshToken={iconRefreshToken}
                     />
                   ))}
                 </div>

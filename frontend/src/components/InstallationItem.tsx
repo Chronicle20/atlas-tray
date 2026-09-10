@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { Play, Edit3, Trash2, Settings, GripVertical } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Play, Edit3, Trash2, Settings, GripVertical, ImageOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Installation } from '../../bindings/github.com/Chronicle20/atlas-tray/config/models';
+import { useInstallationIcon } from '@/hooks/useInstallationIcon';
 import {
   useSortable
 } from '@dnd-kit/sortable';
@@ -17,6 +18,8 @@ interface InstallationItemProps {
   onEdit?: (region: string, installationIndex: number) => void;
   onDelete?: (region: string, installationIndex: number) => void;
   isLaunching?: boolean;
+  /** Bumped by App.tsx after any config reload; forces the icon to refetch. */
+  iconRefreshToken?: number;
 }
 
 export function InstallationItem({
@@ -28,9 +31,22 @@ export function InstallationItem({
   onLaunch,
   onEdit,
   onDelete,
-  isLaunching = false
+  isLaunching = false,
+  iconRefreshToken = 0
 }: InstallationItemProps) {
   const [imageError, setImageError] = useState(false);
+
+  const iconDataURL = useInstallationIcon(
+    region,
+    index,
+    installation.path,
+    installation.icon ?? '',
+    iconRefreshToken,
+  );
+
+  useEffect(() => {
+    setImageError(false);
+  }, [iconDataURL]);
 
   const {
     attributes,
@@ -96,15 +112,15 @@ export function InstallationItem({
       >
         {/* Installation icon - 32x32 as per specification */}
         <div className="w-8 h-8 bg-primary/10 rounded flex items-center justify-center flex-shrink-0">
-          {installation.icon && !imageError ? (
-            <img 
-              src={installation.icon} 
+          {iconDataURL && !imageError ? (
+            <img
+              src={iconDataURL}
               alt={`${installation.name} icon`}
-              className="w-8 h-8 rounded object-cover"
+              className="w-8 h-8 rounded object-contain"
               onError={handleImageError}
             />
           ) : (
-            <span className="text-xs font-mono text-primary font-semibold">MS</span>
+            <ImageOff className="w-4 h-4 text-muted-foreground" />
           )}
         </div>
 
