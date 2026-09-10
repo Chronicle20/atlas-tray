@@ -99,3 +99,46 @@ An uncaught render error blanks the window with no way to see why: no console,
 no error boundary, no devtools in a production Wails build. A top-level error
 boundary that renders the message would have turned this into a one-line report
 instead of a screenshot.
+
+## Round two
+
+### 4. "config path not set" on every write (fixed, `42338be`)
+
+Wails discovers service lifecycle callbacks by type-asserting the instance
+against `application.ServiceStartup` / `application.ServiceShutdown`
+(`application.go:644,665`, `services.go:98,118`). `App` implemented
+`OnStartup(ctx, options)` and `OnShutdown(ctx)`, which satisfy neither, so
+neither ever ran. The failure was silent: the app started with a `ConfigManager`
+whose `configPath` was still `""`, because only `ConfigManager.LoadSettings`
+sets it and `main.go` loads settings through the `SettingsManager` directly.
+Every save then hit the guard at `config.go:164`. This is also why `config.json`
+was never created on the very first run. Settings were never saved on exit
+either.
+
+Renamed both, and added compile-time interface assertions in `app.go`. That
+assertion is the part that was missing: `first_run_test.go` called
+`app.OnStartup` directly, so it passed while production never invoked it.
+Calling a lifecycle method from a test proves nothing about whether Wails is
+registered to call it.
+
+### 5. White empty window on first launch — NOT INVESTIGATED
+
+Reported: initial launch leaves an empty white launcher window up until the user
+interacts with it. (An accompanying terminal console is expected in a non-
+production build.)
+
+Nothing has been checked yet. Starting points, cheapest first:
+
+- Whether it reproduces at all now that `ServiceStartup` runs. The frontend
+  calls `GetConfig` on mount; with the ConfigManager uninitialised that path was
+  failing, which could account for an empty render.
+- Why the window is visible at startup in the first place. The
+  `Common.ApplicationStarted` handler in `main.go` shows it only when the tray
+  failed or when the saved state is `visible: true`; the tray now works, so
+  check whether `settings.json` has flipped to `visible: true` and whether that
+  is intended for a tray-first app.
+- If it still reproduces with content missing rather than the window merely
+  being unwanted: white is the window's `BackgroundColour`
+  (`main.go`, `NewRGB(255,255,255)`), so a blank window means the webview has
+  not painted. Wails has a known Windows repaint-on-first-show behaviour worth
+  checking against the alpha.24 source before treating it as ours.
