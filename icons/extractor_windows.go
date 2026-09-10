@@ -16,17 +16,12 @@ var (
 	user32  = syscall.NewLazyDLL("user32.dll")
 	gdi32   = syscall.NewLazyDLL("gdi32.dll")
 
-	procExtractIconExW     = shell32.NewProc("ExtractIconExW")
-	procDestroyIcon        = user32.NewProc("DestroyIcon")
-	procGetIconInfo        = user32.NewProc("GetIconInfo")
-	procGetDC              = user32.NewProc("GetDC")
-	procReleaseDC          = user32.NewProc("ReleaseDC")
-	procCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
-	procDeleteDC           = gdi32.NewProc("DeleteDC")
-	procSelectObject       = gdi32.NewProc("SelectObject")
-	procGetBitmapBits      = gdi32.NewProc("GetBitmapBits")
-	procGetObjectW         = gdi32.NewProc("GetObjectW")
-	procDeleteObject       = gdi32.NewProc("DeleteObject")
+	procExtractIconExW = shell32.NewProc("ExtractIconExW")
+	procDestroyIcon    = user32.NewProc("DestroyIcon")
+	procGetIconInfo    = user32.NewProc("GetIconInfo")
+	procGetBitmapBits  = gdi32.NewProc("GetBitmapBits")
+	procGetObjectW     = gdi32.NewProc("GetObjectW")
+	procDeleteObject   = gdi32.NewProc("DeleteObject")
 )
 
 // iconInfo mirrors win32 ICONINFO.
@@ -56,9 +51,10 @@ type bitmapInfo struct {
 }
 
 // extractIconImage reads the primary icon out of an executable's PE resources
-// and returns it as a premultiplied-alpha *image.RGBA. Every icon, bitmap, and
-// device context it acquires is released before it returns, on every path — a
-// leak here accumulates for the process lifetime of a long-running tray app.
+// and returns it as a premultiplied-alpha *image.RGBA. Every icon and bitmap
+// handle it acquires is released before it returns, on every path — a leak here
+// accumulates for the process lifetime of a long-running tray app. No device
+// context is acquired anywhere in this file.
 //
 // Any failure returns an error and no image. A file that is not a PE binary, or
 // a PE binary with no icon resource, is a failure: this function never
@@ -195,22 +191,24 @@ func iconToImage(hIcon uintptr) (*image.RGBA, error) {
 			}
 
 			di := img.PixOffset(x, y)
-			// The source is BGRA in memory.
-			img.Pix[di+0] = colorBits[si+2] // R
-			img.Pix[di+1] = colorBits[si+1] // G
-			img.Pix[di+2] = colorBits[si+0] // B
+			// The source is BGRA in memory with *straight* (non-premultiplied)
+			// alpha, which is what a win32 32-bpp icon colour bitmap carries.
+			// image.RGBA is defined as premultiplied, and ScaleToFit documents
+			// a premultiplied input contract and interpolates the components
+			// as premultiplied. So every channel is converted here rather than
+			// copied: a straight-alpha buffer escaping this loop would be
+			// interpolated wrongly and then persisted to disk as a PNG by the
+			// cache above the seam.
+			//
+			// The AND-mask path yields only alpha 0 or 255, for which the same
+			// conversion is exactly the identity (255) or exactly zero (0) —
+			// the masked-out region's colour is still zeroed, so the buffer
+			// stays canonically premultiplied and ScaleToFit cannot blend that
+			// colour into the icon's edges.
+			img.Pix[di+0] = premultiply(colorBits[si+2], alpha) // R
+			img.Pix[di+1] = premultiply(colorBits[si+1], alpha) // G
+			img.Pix[di+2] = premultiply(colorBits[si+0], alpha) // B
 			img.Pix[di+3] = alpha
-			if useMask && alpha == 0 {
-				// A masked source is opaque where the mask says opaque, so the
-				// straight colour is already correct as premultiplied for the
-				// only two alpha values an AND mask yields. Where it says
-				// transparent, zero the colour so the buffer stays canonically
-				// premultiplied: otherwise ScaleToFit would blend the
-				// masked-out region's colour into the icon's edges.
-				img.Pix[di+0] = 0
-				img.Pix[di+1] = 0
-				img.Pix[di+2] = 0
-			}
 		}
 	}
 
@@ -230,24 +228,13 @@ func readBitmap(hbm uintptr) (bitmapInfo, []byte, error) {
 		return bmp, nil, fmt.Errorf("bitmap has no bits (%dx%d, stride %d)", bmp.bmWidth, bmp.bmHeight, bmp.bmWidthBytes)
 	}
 
-	screenDC, _, _ := procGetDC.Call(0)
-	if screenDC != 0 {
-		defer procReleaseDC.Call(0, screenDC)
-	}
-	memDC, _, _ := procCreateCompatibleDC.Call(screenDC)
-	if memDC != 0 {
-		defer procDeleteDC.Call(memDC)
-		prevObj, _, _ := procSelectObject.Call(memDC, hbm)
-		if prevObj != 0 {
-			// Restoring the DC's previous bitmap is what the reference
-			// implementation omitted. Without it, DeleteDC runs with the
-			// icon's bitmap still selected and the caller's DeleteObject on
-			// that bitmap silently fails — the leak that accumulates over a
-			// tray app's lifetime. Deferred after DeleteDC so it runs first.
-			defer procSelectObject.Call(memDC, prevObj)
-		}
-	}
-
+	// No device context is created here on purpose. GetBitmapBits takes the
+	// HBITMAP directly and copies from the bitmap object itself; it neither
+	// requires nor consults a DC. The reference implementation acquired a
+	// screen DC, a compatible memory DC, and selected the bitmap into it before
+	// the copy — two OS handles per bitmap (twice per icon on the mask path)
+	// plus a SelectObject/restore dance, all of it dead weight whose only
+	// effect was another place for a handle to leak.
 	bits := make([]byte, size)
 	ret, _, _ = procGetBitmapBits.Call(hbm, uintptr(size), uintptr(unsafe.Pointer(&bits[0])))
 	if ret == 0 {
@@ -255,6 +242,15 @@ func readBitmap(hbm uintptr) (bitmapInfo, []byte, error) {
 	}
 
 	return bmp, bits, nil
+}
+
+// premultiply converts one straight-alpha colour component to its
+// premultiplied form, rounding to nearest. It is exact at the endpoints:
+// alpha 255 returns c unchanged and alpha 0 returns 0, which is what keeps the
+// AND-mask path's arithmetic identical to what it was before premultiplication
+// was applied uniformly.
+func premultiply(c, alpha byte) byte {
+	return byte((uint32(c)*uint32(alpha) + 127) / 255)
 }
 
 // allAlphaZero reports whether every fourth byte of a 32-bpp bitmap is zero,
