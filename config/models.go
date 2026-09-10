@@ -11,6 +11,43 @@ const (
 	CurrentSettingsVersion = 1
 )
 
+// The three accepted theme preferences. This is the single accepted-value list
+// (CS-4): config/settings.go's load coercion, app.go's SetTheme validation, and
+// validation/validation.go's validateTheme all reference these. It lives here
+// rather than in validation because validation already imports config, and the
+// reverse would be an import cycle.
+const (
+	ThemeLight  = "light"
+	ThemeDark   = "dark"
+	ThemeSystem = "system"
+)
+
+// IsValidTheme reports whether theme is one of the three accepted preferences.
+// Comparison is exact: settings.json stores lowercase, so "LIGHT" is invalid.
+func IsValidTheme(theme string) bool {
+	switch theme {
+	case ThemeLight, ThemeDark, ThemeSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// NormalizeTheme returns theme when it is valid and ThemeLight otherwise.
+// Empty means "written by a build predating this field" (CS-2); anything else
+// non-empty means a hand-edited file (CS-3). Both resolve to light rather than
+// failing, because the load path must not refuse to start.
+//
+// Note the asymmetry with IsValidTheme, which is intentional: NormalizeTheme
+// never rejects, IsValidTheme does, because SetTheme has to tell its caller
+// they were wrong.
+func NormalizeTheme(theme string) string {
+	if IsValidTheme(theme) {
+		return theme
+	}
+	return ThemeLight
+}
+
 // Installation represents a single MapleStory installation entry
 type Installation struct {
 	Name string `json:"name"`           // User-defined name (e.g., "v90", "v97", "1.2.347")
@@ -55,6 +92,11 @@ type Settings struct {
 	// without this. Editing settings.json by hand is the only way to turn it
 	// on, which is deliberate - it is a debugging aid, not a feature.
 	DebugConsole bool `json:"debugConsole"`
+
+	// Theme is the user's theme preference: "light", "dark", or "system".
+	// Coerced through NormalizeTheme on load, so anything read from here is
+	// always one of those three.
+	Theme string `json:"theme"`
 }
 
 // DefaultSettings returns the default application settings
@@ -70,6 +112,7 @@ func DefaultSettings() *Settings {
 		},
 		MinimizeToTrayOnClose: true,
 		DebugConsole:          false,
+		Theme:                 ThemeLight,
 	}
 }
 

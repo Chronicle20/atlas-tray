@@ -1,8 +1,10 @@
 package main
 
 import (
+	"os"
 	"testing"
 
+	"github.com/Chronicle20/atlas-tray/config"
 	"github.com/Chronicle20/atlas-tray/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -86,4 +88,74 @@ func TestWindowVisibilityToggling(t *testing.T) {
 		app.ShowMainWindow()
 		app.HideMainWindow()
 	})
+}
+
+func TestApp_SetThemeDelegates(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "app_set_theme")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	app := NewApp()
+	if err := app.settingsManager.Load(); err != nil {
+		t.Fatalf("settings load failed: %v", err)
+	}
+
+	if err := app.SetTheme(config.ThemeDark); err != nil {
+		t.Fatalf("SetTheme(dark) returned error: %v", err)
+	}
+
+	// Read it back through the bound getter the frontend actually uses, so this
+	// covers the GetSettings surface as well as the manager field.
+	if got := app.GetSettings().Theme; got != config.ThemeDark {
+		t.Errorf("GetSettings().Theme = %q, want %q", got, config.ThemeDark)
+	}
+}
+
+func TestApp_SetThemePropagatesError(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "app_set_theme_err")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	app := NewApp()
+	if err := app.settingsManager.Load(); err != nil {
+		t.Fatalf("settings load failed: %v", err)
+	}
+
+	if err := app.SetTheme(config.ThemeDark); err != nil {
+		t.Fatalf("SetTheme(dark) returned error: %v", err)
+	}
+
+	if err := app.SetTheme("blue"); err == nil {
+		t.Fatal("SetTheme(\"blue\") returned nil, want the manager's validation error")
+	}
+
+	// The invalid call must not have mutated the previously stored theme.
+	if got := app.GetSettings().Theme; got != config.ThemeDark {
+		t.Errorf("GetSettings().Theme = %q after rejected SetTheme, want unchanged %q", got, config.ThemeDark)
+	}
+}
+
+// TestApp_SetThemeNilManager pins the existing nil-manager convention shared by
+// UpdateWindowState, SetMinimizeToTrayOnClose and SetConfigPath. It is a success
+// report with no write, which is only reachable from a test that nils the
+// manager deliberately - documented here so a reader does not mistake it for a
+// silent-failure bug.
+func TestApp_SetThemeNilManager(t *testing.T) {
+	app := &App{}
+
+	if err := app.SetTheme(config.ThemeSystem); err != nil {
+		t.Errorf("SetTheme with a nil settingsManager returned %v, want nil per existing convention", err)
+	}
 }

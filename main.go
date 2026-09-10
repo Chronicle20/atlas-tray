@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 
+	"github.com/Chronicle20/atlas-tray/config"
 	"github.com/Chronicle20/atlas-tray/tray"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -58,6 +59,23 @@ func main() {
 	// 'Mac' options tailor the window when running on macOS.
 	// 'BackgroundColour' is the background colour of the window.
 	// 'URL' is the URL that will be loaded into the webview.
+	// Match the native window background to the persisted theme so a Dark user
+	// does not get a white flash before WebView2 paints (FR-12, NFR-2).
+	// Settings are already loaded above, so this is a field read.
+	//
+	// 10, 10, 11 is hsl(240 10% 3.9%) - the --background token in
+	// frontend/src/index.css:76 - converted: L=3.9% -> 0.039*255 ~= 9.95, with
+	// the 10% saturation at hue 240 nudging blue one step up. Re-derive this if
+	// that token ever changes.
+	//
+	// FR-14: this is not repainted on a runtime theme change. The native colour
+	// is only visible during startup and briefly at the window edges during a
+	// resize, and it corrects itself on the next launch. Accepted limitation.
+	backgroundColour := application.NewRGB(255, 255, 255)
+	if resolveThemeForStartup(appService.settingsManager.GetTheme()) == config.ThemeDark {
+		backgroundColour = application.NewRGB(10, 10, 11)
+	}
+
 	mainWindow := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  "MapleStory Launcher",
 		Width:  windowState.Width,
@@ -69,7 +87,7 @@ func main() {
 			Backdrop:                application.MacBackdropTranslucent,
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
-		BackgroundColour: application.NewRGB(255, 255, 255),
+		BackgroundColour: backgroundColour,
 		URL:              "/",
 	})
 
@@ -156,5 +174,27 @@ func main() {
 	// If an error occurred while running the application, log it and exit.
 	if err != nil {
 		log.Fatal(err)
+	}
+}
+
+// resolveThemeForStartup collapses a stored preference into the theme that is
+// actually about to be rendered. It is the Go mirror of the frontend's
+// applyResolved, and exists as a named function rather than an inline
+// expression because it is the only part of the native-background work that can
+// be tested on the Linux dev host.
+//
+// "system" consults the OS; when that cannot be determined the answer is light,
+// per FR-13.
+func resolveThemeForStartup(preference string) string {
+	switch preference {
+	case config.ThemeDark:
+		return config.ThemeDark
+	case config.ThemeSystem:
+		if dark, known := osPrefersDarkTheme(); known && dark {
+			return config.ThemeDark
+		}
+		return config.ThemeLight
+	default:
+		return config.ThemeLight
 	}
 }

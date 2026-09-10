@@ -1,0 +1,81 @@
+{
+  "scope": [
+    "frontend/src/main.tsx",
+    "frontend/src/App.tsx",
+    "frontend/src/hooks/use-theme.ts",
+    "frontend/src/components/ThemeToggle.tsx",
+    "frontend/src/components/ui/dropdown-menu.tsx",
+    "frontend/src/components/ui/button.tsx",
+    "frontend/src/components/ui/dialog.tsx",
+    "frontend/src/components/ui/toast.tsx",
+    "frontend/src/components/RegionSection.tsx",
+    "frontend/package.json"
+  ],
+  "date": "2026-09-10",
+  "build": "blocked",
+  "buildNote": "npx tsc --noEmit produces exactly 11 TS2307 module-resolution errors, all on frontend/bindings/ imports, and no error of any other kind. wails3 cannot be installed on this host so bindings cannot be generated. Zero errors in hand-written source. Real gate is CI (pr-build.yml).",
+  "testRunner": "none",
+  "overallStatus": "needs-work",
+  "checks": [
+    { "id": "FE-B1", "name": "No HTTP or data-fetching library", "status": "pass", "evidence": "Grep for fetch(/axios/@tanstack/react-query/swr across frontend/src returns zero matches" },
+    { "id": "FE-B2", "name": "Types from generated models", "status": "pass", "evidence": "use-theme.ts:5-6 declares string unions with no Go struct counterpart; Settings consumed off the binding return at use-theme.ts:93,101, not redeclared" },
+    { "id": "FE-B3", "name": "Generated bindings not hand-edited", "status": "pass", "evidence": "git diff afb6a61..HEAD --stat -- frontend/bindings is empty" },
+    { "id": "FE-B4", "name": "Every bound call awaited in try/catch", "status": "pass", "evidence": "use-theme.ts:92-113 wraps GetSettings(); SetTheme at use-theme.ts:162 is rethrown by design and caught at ThemeToggle.tsx:33-44" },
+    { "id": "FE-B5", "name": "Failures surface as a toast", "status": "fail", "evidence": "use-theme.ts:112 - catch around GetSettings() calls console.error with no toast. SetTheme path is compliant at ThemeToggle.tsx:37-43" },
+    { "id": "FE-B6", "name": "Pending state cleared in finally", "status": "n/a", "evidence": "No pending flag introduced; use-theme.ts:145-163 applies optimistically with no in-flight state" },
+    { "id": "FE-B7", "name": "State re-read after mutation", "status": "warn", "evidence": "use-theme.ts:162 awaits SetTheme and returns without GetSettings(); state set optimistically at 154-157. Not reachable as a defect since the value is from a closed union Go accepts verbatim (config/models.go:27-33)" },
+    { "id": "FE-B8", "name": "Event listeners unregistered", "status": "n/a", "evidence": "No Events.On added; the analogous matchMedia listener is torn down at use-theme.ts:142" },
+    { "id": "FE-C1", "name": "Explicit props interface", "status": "pass", "evidence": "ThemeToggle.tsx:24 takes no props; dropdown-menu.tsx:11-12,29-30 use React.ComponentPropsWithoutRef; no inline any" },
+    { "id": "FE-C2", "name": "Named function component export", "status": "pass", "evidence": "ThemeToggle.tsx:24; dropdown-menu.tsx:43-48" },
+    { "id": "FE-C3", "name": "Boolean props default in destructuring", "status": "pass", "evidence": "button.tsx:58 asChild = false; dropdown-menu.tsx:13 sideOffset = 4" },
+    { "id": "FE-C4", "name": "No data fetching in leaf components", "status": "warn", "evidence": "ThemeToggle.tsx:25 calls useTheme(), which reaches bindings at use-theme.ts:93,162. Safe at one instance (App.tsx:289); per-instance state means a second mount would double the subscription and diverge" },
+    { "id": "FE-C5", "name": "Dialog state paired with nullable payload", "status": "n/a", "evidence": "No dialog state added to App.tsx; only the import and <ThemeToggle /> at App.tsx:289" },
+    { "id": "FE-C6", "name": "One dialog component per operation", "status": "n/a", "evidence": "No dialog added" },
+    { "id": "FE-C7", "name": "Destructive actions confirmed", "status": "n/a", "evidence": "No destructive action added" },
+    { "id": "FE-C8", "name": "Reordering within-region only", "status": "n/a", "evidence": "No dnd handler touched" },
+    { "id": "FE-C9", "name": "Stable unique sortableId", "status": "n/a", "evidence": "No sortable item touched" },
+    { "id": "FE-C10", "name": "Icon fallback rendered", "status": "n/a", "evidence": "No icon rendering changed; pre-existing fallback at InstallationItem.tsx:105" },
+    { "id": "FE-V1", "name": "TS rules match Go rules", "status": "pass", "evidence": "use-theme.ts:5,19 vs config/models.go:20-22,27-33 - identical accepted set; use-theme.ts:26,28 and main.tsx:15 vs config.NormalizeTheme at config/models.go:44-49 - identical coercion" },
+    { "id": "FE-V2", "name": "Errors accumulate", "status": "n/a", "evidence": "No validator added to src/lib/validation.ts" },
+    { "id": "FE-V3", "name": "Errors rendered per field", "status": "n/a", "evidence": "No form field added" },
+    { "id": "FE-V4", "name": "Submit disabled while in flight", "status": "n/a", "evidence": "Not a form submit; theme applies optimistically by design at use-theme.ts:151-157. See nonBlocking ordering item" },
+    { "id": "FE-V5", "name": "Dialog closes only after success", "status": "n/a", "evidence": "No dialog submit added; the dropdown close is Radix-owned and carries no user input" },
+    { "id": "FE-V6", "name": "File selection via backend picker", "status": "pass", "evidence": "No <input type=\"file\"> in any file changed on this branch; pre-existing AddEntryDialog.tsx:374 and EditEntryDialog.tsx:446 are untouched by afb6a61..HEAD" },
+    { "id": "FE-S1", "name": "Classes composed with cn()", "status": "pass", "evidence": "dropdown-menu.tsx:18-21,34-37; button.tsx:62" },
+    { "id": "FE-S2", "name": "className forwarded last", "status": "pass", "evidence": "dropdown-menu.tsx:20 and :36 place className last in cn(); button.tsx:62 passes it as the final key to buttonVariants" },
+    { "id": "FE-S3", "name": "shadcn primitives reused", "status": "warn", "evidence": "RegionSection.tsx:93 and :112 are hand-rolled <button> elements with raw class strings, modified by this branch to add cursor-pointer rather than migrated to @/components/ui/button. Pre-existing markup" },
+    { "id": "FE-S4", "name": "New variants via cva", "status": "pass", "evidence": "cursor change added to the cva base at button.tsx:22; occurrences at dialog.tsx:44, toast.tsx:82, dropdown-menu.tsx:35 are each that primitive's own base list, not Button overrides" },
+    { "id": "FE-S5", "name": "No inline style objects", "status": "pass", "evidence": "No style={{ in main.tsx, use-theme.ts, ThemeToggle.tsx, dropdown-menu.tsx; pre-existing AddEntryDialog.tsx:377 and EditEntryDialog.tsx:449 untouched" },
+    { "id": "FE-S6", "name": "No speculative breakpoints", "status": "pass", "evidence": "Zero sm:/md:/lg: in ThemeToggle.tsx, dropdown-menu.tsx, main.tsx; pre-existing InstallationItem.tsx:127 unchanged" },
+    { "id": "TASK-asChild", "name": "No disabled asChild Button (button.tsx:22 drops disabled:pointer-events-none)", "status": "pass", "evidence": "Only asChild in src is ThemeToggle.tsx:49 wrapping a non-disabled Button that resolves to a native <button> at button.tsx:59. All 11 disabled Buttons (App.tsx:295, InstallationItem.tsx:164, EditEntryDialog.tsx:323/465/471, DeleteEntryDialog.tsx:117/124, RenameRegionDialog.tsx:189/195, AddEntryDialog.tsx:393/399) render natively. buttonVariants has zero external consumers" },
+    { "id": "TASK-FR27", "name": "Drag handle keeps cursor-grab", "status": "pass", "evidence": "InstallationItem.tsx:85 - 'cursor-grab active:cursor-grabbing'; not cursor-pointer; unmodified by this branch" },
+    { "id": "TASK-OQ3", "name": "matchMedia subscribed only under system", "status": "pass", "evidence": "use-theme.ts:128-130 early return, addEventListener at :141, removeEventListener at :142, dependency [preference] at :143" },
+    { "id": "TASK-NFR6", "name": "localStorage key and value discipline", "status": "pass", "evidence": "Only sites are main.tsx:14 (read), use-theme.ts:25 (read), use-theme.ts:34 (write). Key literal 'atlas-tray-theme' at main.tsx:14 and use-theme.ts:14; value typed ThemePreference; overwritten by the authoritative read at use-theme.ts:104-108" },
+    { "id": "TASK-RACE", "name": "Reconciliation cannot clobber a user selection (fix 32c7183)", "status": "pass", "evidence": "userSelectedRef declared use-theme.ts:82, set synchronously before any await at :149, checked after the GetSettings await at :94 with an early return at :98; unmount covered separately by cancelled at :89/:94/:119" },
+    { "id": "TASK-SIG", "name": "Assumed binding shapes match Go", "status": "pass", "evidence": "app.go:221 SetTheme(theme string) error -> Promise<void>; app.go:151 GetSettings() *config.Settings (no error) -> nullable model, guarded at use-theme.ts:101; config/models.go:99 Theme string `json:\"theme\"` -> .theme. No mismatch CI would catch" }
+  ],
+  "unverified": [
+    "theme selection repaints immediately and the check mark / trigger icon track preference vs resolved",
+    "no light flash before first paint on restart (main.tsx:13-26)",
+    "live OS theme following under System, and correctly NOT following under Light/Dark (OQ-3 teardown)",
+    "hand-edited settings.json wins over the localStorage mirror on next launch",
+    "pointer cursor on every clickable element; not-allowed cursor on a disabled Button AND that clicking it does nothing",
+    "drag handle still shows grab/grabbing during a reorder",
+    "keyboard-only operation of the dropdown (Enter/Space/arrows/Escape)",
+    "the GetSettings() failure path, which is unreachable through the UI"
+  ],
+  "blocking": [
+    "FE-B5: frontend/src/hooks/use-theme.ts:112 - catch around GetSettings() calls console.error and raises no toast"
+  ],
+  "nonBlocking": [
+    "FE-B7: use-theme.ts:145-163 - setPreference never re-reads GetSettings() after SetTheme resolves",
+    "FE-C4: ThemeToggle.tsx:25 - leaf component owns a backend read via useTheme(); per-instance state would diverge on a second mount",
+    "FE-S3: RegionSection.tsx:93,112 - hand-rolled <button> elements modified by this branch rather than migrated to @/components/ui/button",
+    "No in-flight guard on the theme write: use-theme.ts:145-163 dispatches SetTheme with no serialisation and nothing disables the menu, so two rapid selections can land on disk out of order and leave settings.json disagreeing with the displayed theme",
+    "dropdown-menu.tsx:19 uses animate-in/fade-in-0/zoom-in-95/slide-in-from-* but there is no tailwind.config.*, index.css:1 imports only \"tailwindcss\", and no animate plugin is in package.json - the classes are inert. Faithfully copies the same dead classes in dialog.tsx:38 and toast.tsx:26"
+  ],
+  "outOfScopePreExisting": [
+    "AddEntryDialog.tsx:374 and EditEntryDialog.tsx:446 - <input type=\"file\"> violates FE-V6, each paired with style={{ display: 'none' }} at :377/:449 violating FE-S5",
+    "InstallationItem.tsx:127 - md:opacity-0 breakpoint in a fixed-size webview (FE-S6)"
+  ]
+}

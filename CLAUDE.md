@@ -42,7 +42,7 @@ When asked to understand or plan something, DO NOT start implementing code chang
 The canonical flow for any non-trivial change is four phases. **`/spec-task` creates a dedicated worktree at `.worktrees/task-NNN-slug/` on a `task-NNN-slug` branch; all subsequent phases run inside that worktree** so docs, code, and the eventual PR are one unit. Each phase is a separate slash command, invoked from a fresh (`/clear`'d) session so the next phase consumes only the prior phase's documented artifacts:
 
 1. `/spec-task <idea>` — run from the main repo. Interactive PRD interview that creates the worktree + branch and commits the PRD. Output: `<worktree>/docs/tasks/task-NNN-slug/prd.md`.
-2. `cd .worktrees/task-NNN-slug`, `/clear`, then `/design-task <task-id>` — invokes `superpowers:brainstorming`. Output: `design.md` (committed on the task branch).
+2. `/clear`, then `/design-task <task-id>` — the command cds into the worktree itself; invokes `superpowers:brainstorming`. Output: `design.md` (committed on the task branch).
 3. `/clear`, then `/plan-task <task-id>` — invokes `superpowers:writing-plans`. Output: `plan.md` + `context.md` (committed).
 4. `/clear`, then `/execute-task <task-id>` — invokes `superpowers:subagent-driven-development`. Reuses the existing worktree; never creates a new one.
 
@@ -80,7 +80,7 @@ Invoke via `superpowers:requesting-code-review` (it dispatches the appropriate s
 
 ## Worktree Discipline
 
-- Tasks live in git worktrees (siblings of the main repo under `.worktrees/`). Before planning/designing/executing a task, verify cwd is the correct worktree; if not, tell the user to `cd` into it rather than proceeding from the wrong directory.
+- Tasks live in git worktrees (siblings of the main repo under `.worktrees/`). Before planning/designing/executing a task, verify cwd is the correct worktree; if not, `cd` there yourself and continue — do not stop and ask the user to re-run the command. Subagents work inside that same worktree.
 - When searching for task PRDs/plans/designs, search across all worktrees (`git worktree list`) before concluding a file is missing.
 - Never edit files in the main repo when a task worktree exists for that work.
 

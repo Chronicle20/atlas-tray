@@ -250,3 +250,140 @@ func TestSettingsFileFormat(t *testing.T) {
 		t.Error("Window field should be an object in settings JSON")
 	}
 }
+
+// TestSettingsManager_LoadCoercesEmptyTheme covers CS-2: a settings.json
+// written by a build predating the theme field.
+func TestSettingsManager_LoadCoercesEmptyTheme(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_theme_empty")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	settingsDir := filepath.Join(tempDir, "MapleLauncher")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("Failed to create settings dir: %v", err)
+	}
+
+	// A versioned settings file with no "theme" key at all.
+	body := `{"version":1,"data":{"configPath":"` +
+		filepath.ToSlash(filepath.Join(settingsDir, "config.json")) +
+		`","window":{"x":100,"y":100,"width":800,"height":600,"visible":false},` +
+		`"minimizeToTrayOnClose":true,"debugConsole":false}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(body), 0644); err != nil {
+		t.Fatalf("Failed to write settings file: %v", err)
+	}
+
+	sm := NewSettingsManager()
+	if err := sm.Load(); err != nil {
+		t.Fatalf("Load() returned error for a file with no theme key: %v", err)
+	}
+
+	if got := sm.GetTheme(); got != ThemeLight {
+		t.Errorf("GetTheme() = %q, want %q", got, ThemeLight)
+	}
+}
+
+// TestSettingsManager_LoadCoercesInvalidTheme covers CS-3. The no-error half of
+// this assertion is the discriminating one: a test that only checks the value
+// still passes if Load starts failing outright, because GetTheme would return
+// the default "light" from NewSettingsManager either way.
+func TestSettingsManager_LoadCoercesInvalidTheme(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_theme_invalid")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	settingsDir := filepath.Join(tempDir, "MapleLauncher")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("Failed to create settings dir: %v", err)
+	}
+
+	body := `{"version":1,"data":{"configPath":"` +
+		filepath.ToSlash(filepath.Join(settingsDir, "config.json")) +
+		`","window":{"x":100,"y":100,"width":800,"height":600,"visible":false},` +
+		`"minimizeToTrayOnClose":true,"debugConsole":false,"theme":"blue"}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(body), 0644); err != nil {
+		t.Fatalf("Failed to write settings file: %v", err)
+	}
+
+	sm := NewSettingsManager()
+	if err := sm.Load(); err != nil {
+		t.Fatalf("Load() must not fail on a hand-edited theme value, got: %v", err)
+	}
+
+	if got := sm.GetTheme(); got != ThemeLight {
+		t.Errorf("GetTheme() = %q, want %q", got, ThemeLight)
+	}
+}
+
+func TestSettingsManager_SetThemeRoundTrips(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_theme_roundtrip")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	sm := NewSettingsManager()
+	if err := sm.Load(); err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+
+	if err := sm.SetTheme(ThemeSystem); err != nil {
+		t.Fatalf("SetTheme(system) failed: %v", err)
+	}
+
+	// A fresh manager reading the same file must see the persisted value, which
+	// is what proves SetTheme wrote rather than only mutating memory.
+	reloaded := NewSettingsManager()
+	if err := reloaded.Load(); err != nil {
+		t.Fatalf("reload failed: %v", err)
+	}
+	if got := reloaded.GetTheme(); got != ThemeSystem {
+		t.Errorf("after reload GetTheme() = %q, want %q", got, ThemeSystem)
+	}
+}
+
+func TestSettingsManager_SetThemeRejectsInvalid(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_theme_reject")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	sm := NewSettingsManager()
+	if err := sm.Load(); err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if err := sm.SetTheme(ThemeDark); err != nil {
+		t.Fatalf("SetTheme(dark) failed: %v", err)
+	}
+
+	if err := sm.SetTheme("blue"); err == nil {
+		t.Fatal("SetTheme(\"blue\") returned nil, want an error")
+	}
+
+	// The rejected write must leave the previous value intact - the second half
+	// of the assertion, without which a SetTheme that errors *after* mutating
+	// would pass.
+	if got := sm.GetTheme(); got != ThemeDark {
+		t.Errorf("after a rejected SetTheme, GetTheme() = %q, want %q", got, ThemeDark)
+	}
+}

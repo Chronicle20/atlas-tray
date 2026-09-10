@@ -8,6 +8,7 @@ import { RegionSection } from './components/RegionSection';
 import { AddEntryDialog } from './components/AddEntryDialog';
 import { EditEntryDialog } from './components/EditEntryDialog';
 import { DeleteEntryDialog } from './components/DeleteEntryDialog';
+import { ThemeToggle } from './components/ThemeToggle';
 import { Toaster } from "@/components/ui/toaster";
 import { useToast } from "@/hooks/use-toast";
 
@@ -20,6 +21,12 @@ function App() {
   const [isElevated, setIsElevated] = useState(true);
   const [restartingAsAdmin, setRestartingAsAdmin] = useState(false);
   const { toast } = useToast();
+
+  // Bumped on every config reload so each row refetches its icon. Necessary
+  // because UploadCustomIcon writes `${name}_icon.png`: re-uploading for an
+  // unchanged name produces an identical icon path, so nothing in the
+  // installation object changes even though the file on disk did.
+  const [iconRefreshToken, setIconRefreshToken] = useState(0);
   
   // Dialog states
   const [addDialogOpen, setAddDialogOpen] = useState(false);
@@ -66,8 +73,8 @@ function App() {
 
   useEffect(() => {
     // Handle window position and size changes to persist window state
-    let moveTimeout: NodeJS.Timeout;
-    let resizeTimeout: NodeJS.Timeout;
+    let moveTimeout: ReturnType<typeof setTimeout>;
+    let resizeTimeout: ReturnType<typeof setTimeout>;
 
     const saveWindowState = async () => {
       try {
@@ -82,7 +89,7 @@ function App() {
     };
 
     // Debounced save function to avoid excessive save calls during dragging/resizing
-    const debouncedSave = (timeout: NodeJS.Timeout | undefined, delay: number) => {
+    const debouncedSave = (timeout: ReturnType<typeof setTimeout> | undefined, delay: number) => {
       if (timeout) {
         clearTimeout(timeout);
       }
@@ -139,6 +146,7 @@ function App() {
     try {
       const loadedConfig = await GetConfig();
       setConfig(loadedConfig || {});
+      setIconRefreshToken((token) => token + 1);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to load configuration';
       toast({
@@ -373,6 +381,7 @@ function App() {
               Restart as admin
             </Button>
           )}
+          <ThemeToggle />
           <Button
             onClick={loadConfig}
             variant="outline"
@@ -419,6 +428,7 @@ function App() {
                   onRenameRegion={handleRenameRegion}
                   existingRegions={sortedRegions}
                   launching={launching}
+                  iconRefreshToken={iconRefreshToken}
                 />
               ))}
             </div>

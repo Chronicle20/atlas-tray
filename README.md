@@ -8,7 +8,7 @@ A modern desktop application for managing and launching multiple MapleStory inst
 - **Multi-Region Support**: Organize installations by region (NA, KMS, etc.) with automatic alphabetical sorting
 - **Version Management**: Launch multiple versions and instances concurrently
 - **Drag & Drop Reordering**: Reorganize installations within regions with persistence
-- **Custom Icons**: Upload a custom PNG icon per installation
+- **Icons**: The executable's own icon on each row, or a custom PNG you upload
 - **Command Line Arguments**: Configure launch parameters for each installation
 - **Window State Persistence**: Remembers window size, position, and visibility preferences
 - **Configuration Management**: Human-readable JSON configuration with automatic validation
@@ -195,9 +195,12 @@ The application logs important events to the console during development. For pro
 - **Frontend**: React 18 with TypeScript
 - **Styling**: Tailwind CSS v4 with ShadCn UI components
 - **Build System**: Vite for frontend, Wails for cross-compilation
-- **Icons**: Custom PNG icons per entry. Extraction of icons from the target
-  executable is not implemented yet (`icons/extractor.go` returns a placeholder);
-  see the icon-extraction task under `docs/tasks/`.
+- **Icons**: Each entry shows a 32x32 icon — the custom PNG if one is
+  configured, otherwise the icon extracted from the target executable via
+  `ExtractIconExW`. Extraction is Windows-only; on other platforms the
+  extractor returns an error and the row shows a neutral glyph. Extracted
+  icons are cached and re-extracted when the executable's mtime or size
+  changes.
 
 ### Project Structure
 ```
@@ -214,7 +217,10 @@ atlas-tray/
 ├── tray/                     # System tray integration
 │   └── tray.go              # Tray icon and menu management
 ├── icons/                    # Icon extraction and management
-│   └── extractor.go         # Custom icon storage; exe extraction is a placeholder
+│   ├── extractor.go         # Precedence, cache, data-URL framing (platform-neutral)
+│   ├── extractor_windows.go # win32 icon extraction (ExtractIconExW)
+│   ├── extractor_other.go   # Non-Windows stub; errors rather than fakes
+│   └── scale.go             # Aspect-preserving scale to 32x32
 ├── validation/               # Input validation and error handling
 │   └── validation.go        # Form validation and error messages
 ├── frontend/                 # React frontend application

@@ -12,12 +12,12 @@ concurrency:
 
 env:
   APP_NAME: atlas-tray
-  GO_VERSION: '1.24'
+  GO_VERSION: '1.27'
   NODE_VERSION: '20'
   # Kept in step with github.com/wailsapp/wails/v3 in go.mod by the Renovate
   # custom manager in .github/renovate.json, and asserted equal in CI by the
   # "Verify Wails CLI version matches go.mod" step below.
-  WAILS_VERSION: 'v3.0.0-alpha.24'
+  WAILS_VERSION: 'v3.0.0-beta.20'
 
 jobs:
   build:
@@ -162,7 +162,7 @@ jobs:
         path: artifacts
 
     - name: Upload Release Assets
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3
       with:
         files: artifacts/**/*.zip
       env:

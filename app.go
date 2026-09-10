@@ -217,6 +217,21 @@ func (a *App) SetMinimizeToTrayOnClose(minimize bool) error {
 	return a.settingsManager.SetMinimizeToTrayOnClose(minimize)
 }
 
+// SetTheme persists the user's theme preference. Accepts "light", "dark", or
+// "system"; any other value is rejected by the settings manager.
+//
+// Returns nil when settingsManager is nil, matching UpdateWindowState,
+// SetMinimizeToTrayOnClose and SetConfigPath. NewApp always constructs one, so
+// that branch is unreachable outside a test.
+func (a *App) SetTheme(theme string) error {
+	if a.settingsManager == nil {
+		return nil
+	}
+
+	log.Printf("Setting theme: %s", theme)
+	return a.settingsManager.SetTheme(theme)
+}
+
 // SetConfigPath updates the configuration file path
 func (a *App) SetConfigPath(path string) error {
 	if a.settingsManager == nil || a.configManager == nil {
@@ -430,13 +445,14 @@ func (a *App) UpdateInstallationManagerConfig() {
 	}
 }
 
-// GetInstallationIconPath returns the icon path for a specific installation
-func (a *App) GetInstallationIconPath(region string, installationIndex int) (string, error) {
+// GetInstallationIconDataURL returns the installation's 32x32 icon as an
+// RFC 2397 data URL for use as an <img src> in the frontend.
+func (a *App) GetInstallationIconDataURL(region string, installationIndex int) (string, error) {
 	if a.installationManager == nil {
 		return "", fmt.Errorf("installation manager not initialized")
 	}
 
-	return a.installationManager.GetInstallationIconPath(region, installationIndex)
+	return a.installationManager.GetInstallationIconDataURL(region, installationIndex)
 }
 
 // RefreshInstallationIcons clears the icon cache and forces re-extraction
@@ -905,8 +921,18 @@ func (a *App) ValidateCustomIconData(base64Data string) *validation.ValidationRe
 func (a *App) OpenFilePickerDialog() (string, error) {
 	log.Println("Opening file picker dialog for executable selection")
 
+	// Dialogs moved onto the App in Wails v3 beta: the package-level
+	// application.OpenFileDialog() constructor is gone, and the dialog is now
+	// reached through the running application's DialogManager. Get() returns
+	// nil before the application is created (tests, or a bound method racing
+	// startup), which would otherwise panic on the field access below.
+	app := application.Get()
+	if app == nil {
+		return "", fmt.Errorf("failed to open file picker: application not initialized")
+	}
+
 	// Create file dialog with appropriate filters for executable files
-	dialog := application.OpenFileDialog()
+	dialog := app.Dialog.OpenFile()
 	dialog.SetTitle("Select MapleStory Executable")
 
 	// Add filters for executable files
