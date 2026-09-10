@@ -288,11 +288,24 @@ Eastern), tracked on the repository's dependency dashboard issue.
   restores, or an installation actually launches. **Check those three things on
   Windows before merging.**
 
-### `WAILS_VERSION` and `go.mod` must agree
+### `WAILS_VERSION`, `go.mod` and `@wailsio/runtime` must agree
 
-The `wails3` CLI generates the TypeScript bindings and the Windows `.syso`
-resource; `go.mod` pins the `wails/v3` library the binary compiles against. If
-they disagree you get bindings from one alpha against a binary from another.
+Three places name a Wails version, and all three have to be the same one:
+
+- the `wails3` CLI (`WAILS_VERSION`), which generates the TypeScript bindings
+  and the Windows `.syso` resource;
+- `go.mod`, which pins the `wails/v3` library the binary compiles against;
+- `@wailsio/runtime` in `frontend/package.json`, the JavaScript half of the
+  same IPC protocol as that library.
+
+A CLI/library mismatch gives you bindings from one release against a binary
+from another. A runtime/library mismatch is worse, because nothing about it
+fails at build time: alpha.66 resolved a binding call only when Go invoked
+`window._wails.callResultHandler` via ExecJS, while beta.20 returns the result
+in the HTTP response and never calls that handler. Pair the two and every
+bound-method promise stays pending forever — the request succeeds, nothing
+rejects, no error reaches the UI, and the app simply hangs on its first loading
+state. That shipped in a release build once already.
 
 The CLI version lives in exactly one place per workflow — the `WAILS_VERSION`
 entry in the `env:` block of `.github/workflows/main-build.yml` and
@@ -301,16 +314,15 @@ it, a Renovate custom manager bumps it in the same PR as the `go.mod`
 requirement, and `.github/scripts/verify-wails-version.sh` fails the build on a
 mismatch or on an empty value.
 
-If you bump Wails by hand, change `go.mod` **and** both `WAILS_VERSION` entries.
-CI will stop you if you forget.
+`@wailsio/runtime` is an **exact** version, never a range or a dist-tag: `npm
+ci` installs whatever the lockfile holds, so a floating spec lets the two halves
+drift apart silently between lockfile regenerations. The same script asserts
+both the declared spec and the locked version against `go.mod`, and Renovate
+carries the package in the `wails v3` group so it bumps in that one PR.
 
-### Known gap
-
-`@wailsio/runtime` is pinned to `"latest"` in `frontend/package.json`. Renovate
-cannot manage a dist-tag range, so that package gets no update PRs and no
-dashboard entry — it floats whenever `npm ci` regenerates the lockfile, and
-nothing asserts it matches the Wails release the Go side uses. Pinning it to an
-explicit version is tracked as separate work.
+If you bump Wails by hand, change `go.mod`, both `WAILS_VERSION` entries **and**
+`@wailsio/runtime` (then refresh `frontend/package-lock.json`). CI will stop you
+if you forget.
 
 ## License
 
