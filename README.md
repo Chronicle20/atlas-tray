@@ -33,7 +33,7 @@ A modern desktop application for managing and launching multiple MapleStory inst
 2. Install [Node.js 18+](https://nodejs.org/)
 3. Install [Wails v3](https://v3.wails.io/getting-started/installation/):
    ```bash
-   go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+   go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-alpha.24 # keep in step with WAILS_VERSION in .github/workflows/
    ```
 
 #### Build Steps

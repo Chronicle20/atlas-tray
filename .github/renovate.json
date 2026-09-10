@@ -9,6 +9,7 @@
   "enabledManagers": ["gomod", "npm", "github-actions", "custom.regex"],
   "platformAutomerge": false,
   "automergeType": "pr",
+  "automergeSchedule": ["at any time"],
   "customManagers": [
     {
       "customType": "regex",
@@ -40,6 +41,11 @@
       "description": "Group dnd-kit packages; core, sortable and utilities are version-coupled",
       "matchPackageNames": ["@dnd-kit/**"],
       "groupName": "dnd-kit"
+    },
+    {
+      "description": "npm defaults to rangeStrategy replace, so a caret range like ^18.2.0 absorbs most new releases silently and package.json/the lockfile never move; bump keeps them in step and is what makes the npm grouping and automerge rules below actually reachable",
+      "matchManagers": ["npm"],
+      "rangeStrategy": "bump"
     },
     {
       "description": "Group the frontend build and type tooling",

@@ -18,7 +18,7 @@ if [ -z "${WAILS_VERSION:-}" ]; then
   exit 1
 fi
 
-mod_version="$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+mod_version="$(go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' github.com/wailsapp/wails/v3)"
 
 if [ -z "$mod_version" ]; then
   echo "::error::Could not resolve github.com/wailsapp/wails/v3 from go.mod."
