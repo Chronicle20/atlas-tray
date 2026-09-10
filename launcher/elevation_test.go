@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -673,4 +674,63 @@ func TestElevationFallbackOrchestration(t *testing.T) {
 			t.Errorf("start error = %v, want it to satisfy errors.Is(err, syscall.Errno(5))", startErr)
 		}
 	})
+}
+
+// TestTerminateElevatedProcessFromUnelevatedLauncher covers FR-23. The
+// underlying kill would fail silently, so a generic "failed to terminate"
+// tells the user nothing they can act on.
+func TestTerminateElevatedProcessFromUnelevatedLauncher(t *testing.T) {
+	manager := NewInstallationManager(nil)
+	defer manager.Shutdown()
+
+	manager.selfElevated = func() bool { return false }
+
+	manager.processLock.Lock()
+	manager.processes["p1"] = &Process{
+		ID:           "p1",
+		Installation: config.Installation{Name: "MapleStory", Path: `C:\game.exe`},
+		waiter:       newFakeWaiter(time.Hour, nil, 1234),
+		Elevated:     true,
+		Status:       ProcessStatusRunning,
+	}
+	manager.processLock.Unlock()
+
+	err := manager.TerminateProcess("p1")
+	if err == nil {
+		t.Fatal("TerminateProcess succeeded, want the FR-23 error")
+	}
+
+	msg := err.Error()
+	for _, want := range []string{"MapleStory", "administrator rights", "Restart atlas-tray as administrator"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q does not mention %q", msg, want)
+		}
+	}
+}
+
+// TestTerminateElevatedProcessFromElevatedLauncher proves the guard does not
+// fire when termination would actually work.
+func TestTerminateElevatedProcessFromElevatedLauncher(t *testing.T) {
+	manager := NewInstallationManager(nil)
+	defer manager.Shutdown()
+
+	manager.selfElevated = func() bool { return true }
+
+	manager.processLock.Lock()
+	manager.processes["p1"] = &Process{
+		ID:           "p1",
+		Installation: config.Installation{Name: "MapleStory", Path: `C:\game.exe`},
+		waiter:       newFakeWaiter(time.Hour, nil, 1234),
+		Elevated:     true,
+		Status:       ProcessStatusRunning,
+	}
+	manager.processLock.Unlock()
+
+	err := manager.TerminateProcess("p1")
+	if err == nil {
+		t.Fatal("expected the no-OS-handle error, got success")
+	}
+	if strings.Contains(err.Error(), "administrator rights") {
+		t.Errorf("the elevation guard fired for an elevated launcher: %v", err)
+	}
 }

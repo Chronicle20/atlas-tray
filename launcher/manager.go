@@ -55,6 +55,15 @@ type InstallationManager struct {
 	// concurrently. There is no lock protecting reads of this field, so
 	// assigning it after launches may already be in flight is a data race.
 	elevatedLaunch func(installation config.Installation, workingDir string) (processWaiter, error)
+
+	// selfElevated reports whether atlas-tray itself is running elevated.
+	// Injectable because the real implementation hard-returns false on Linux,
+	// which would make the terminate guard untestable there.
+	//
+	// Test-injection seam only: set it before the manager is used
+	// concurrently. There is no lock protecting reads of this field, so
+	// assigning it after launches may already be in flight is a data race.
+	selfElevated func() bool
 }
 
 // Process represents a running MapleStory process
@@ -316,6 +325,7 @@ func NewInstallationManager(config config.Config) *InstallationManager {
 		startUnelevated:   func(cmd *exec.Cmd) error { return cmd.Start() },
 		elevationRequired: make(map[string]struct{}),
 		elevatedLaunch:    elevatedLaunch,
+		selfElevated:      isProcessElevated,
 	}
 }
 
@@ -641,6 +651,15 @@ func (im *InstallationManager) TerminateProcess(processID string) error {
 
 	if process.Status != ProcessStatusRunning {
 		return fmt.Errorf("process %s is not running (status: %s)", processID, process.Status.String())
+	}
+
+	// An unelevated process cannot terminate an elevated one; the attempt fails
+	// silently. Say so instead of reporting a generic failure the user cannot
+	// act on.
+	if process.Elevated && !im.selfElevated() {
+		return fmt.Errorf("'%s' is running with administrator rights and cannot be terminated "+
+			"by an unelevated launcher. Restart atlas-tray as administrator, or close the game window.",
+			process.Installation.Name)
 	}
 
 	// An elevated process has no *exec.Cmd; see the guard added in Task 6.
