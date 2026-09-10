@@ -23,6 +23,18 @@ type App struct {
 	installationManager *launcher.InstallationManager
 }
 
+// Compile-time proof that App is actually registered for the lifecycle
+// callbacks it depends on. Wails discovers these by type assertion, so a
+// misnamed method is not an error - it is silence, and the app runs with an
+// uninitialised ConfigManager. Asserting here turns the next rename or
+// signature change in a Wails alpha into a build failure. Calling the methods
+// directly from a test does not check this: the old first-run test did exactly
+// that and passed while production never invoked them.
+var (
+	_ application.ServiceStartup  = (*App)(nil)
+	_ application.ServiceShutdown = (*App)(nil)
+)
+
 // NewApp creates a new App application struct
 func NewApp() *App {
 	// One settings manager owns settings.json; the config manager shares it so
@@ -35,9 +47,15 @@ func NewApp() *App {
 	}
 }
 
-// OnStartup is called when the app starts, before the first window is shown
-// This is ideal for initializing your application state
-func (a *App) OnStartup(ctx context.Context, options application.ServiceOptions) error {
+// ServiceStartup is called when the app starts, before the first window is
+// shown. This is ideal for initializing your application state.
+//
+// The name matters: Wails discovers this by type-asserting the service against
+// the application.ServiceStartup interface (application.go:644, services.go:98).
+// It was previously called OnStartup, which satisfies nothing, so it never ran -
+// the ConfigManager was never told its path and config.json was never loaded or
+// created. Every write then failed with "config path not set".
+func (a *App) ServiceStartup(ctx context.Context, options application.ServiceOptions) error {
 	a.ctx = ctx
 	log.Println("MapleStory Launcher starting up...")
 
@@ -88,9 +106,14 @@ func (a *App) OnStartup(ctx context.Context, options application.ServiceOptions)
 	return nil
 }
 
-// OnShutdown is called when the app is shutting down
-// Any cleanup code should go here
-func (a *App) OnShutdown(ctx context.Context) error {
+// ServiceShutdown is called when the app is shutting down. Any cleanup code
+// should go here.
+//
+// As with ServiceStartup, the name is the registration: Wails asserts against
+// application.ServiceShutdown (application.go:665, services.go:118), whose
+// method takes no arguments. The former OnShutdown(ctx) matched nothing and
+// never ran, so settings were never saved on exit.
+func (a *App) ServiceShutdown() error {
 	log.Println("MapleStory Launcher shutting down...")
 
 	// Save current settings before shutdown

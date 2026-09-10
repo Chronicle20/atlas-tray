@@ -54,7 +54,7 @@ surface the error and refuse to overwrite.
   version constant stay in sync.
 - Persist immediately for user-visible mutations (add, edit, delete, reorder,
   rename). The app can be quit from the tray or killed by the OS, so relying on
-  `OnShutdown` alone loses data.
+  `ServiceShutdown` alone loses data.
 - Keep the JSON human-readable — indented output is a feature; the requirements
   call for a hand-editable config.
 

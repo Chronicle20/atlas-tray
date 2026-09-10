@@ -29,8 +29,8 @@ falls back to showing the window so the user is never left with an invisible,
 unreachable application.
 
 **`app.go` — binding surface.** The `App` struct holds the managers and exposes
-methods to the frontend. `OnStartup` loads and validates settings and config,
-then constructs the `InstallationManager` from the loaded config. `OnShutdown`
+methods to the frontend. `ServiceStartup` loads and validates settings and config,
+then constructs the `InstallationManager` from the loaded config. `ServiceShutdown`
 saves settings and config, cleans up the tray, and shuts down tracked
 processes. Every bound method nil-checks its manager and returns a sensible
 zero value rather than panicking.

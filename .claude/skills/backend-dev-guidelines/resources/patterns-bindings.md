@@ -53,13 +53,29 @@ message something a person can act on.
 
 ## Lifecycle hooks
 
-`OnStartup(ctx, options) error` and `OnShutdown(ctx) error` are Wails service
-hooks, not bound methods. `OnStartup` stores the context on the struct and
-loads state; it should log and continue on recoverable failures rather than
-returning an error, because returning an error aborts application startup and
-the user sees nothing at all.
+`ServiceStartup(ctx, options) error` and `ServiceShutdown() error` are Wails
+service hooks, not bound methods. Note the exact names and signatures: Wails
+finds them by type-asserting the service against `application.ServiceStartup`
+and `application.ServiceShutdown` (`services.go:98,118`). A method that does not
+match the interface is not an error — it is never called, and the app runs with
+whatever the constructor left behind. Assert it at compile time:
 
-`OnShutdown` is the last chance to persist. It must be defensive — every
+```go
+var (
+	_ application.ServiceStartup  = (*App)(nil)
+	_ application.ServiceShutdown = (*App)(nil)
+)
+```
+
+A test that calls the method directly does not prove it is registered. This
+repo shipped `OnStartup`/`OnShutdown` with a passing first-run test and a
+ConfigManager that was never given its path.
+
+`ServiceStartup` stores the context on the struct and loads state; it should log
+and continue on recoverable failures rather than returning an error, because
+returning an error aborts application startup and the user sees nothing at all.
+
+`ServiceShutdown` is the last chance to persist. It must be defensive — every
 manager it touches may be nil, and it must not block indefinitely.
 
 ## Events

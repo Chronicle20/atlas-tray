@@ -146,7 +146,7 @@ func TestFirstRunExperience(t *testing.T) {
 		defer cancel()
 
 		// Test startup process
-		err := app.OnStartup(ctx, application.ServiceOptions{})
+		err := app.ServiceStartup(ctx, application.ServiceOptions{})
 		if err != nil {
 			t.Fatalf("Expected successful startup on first run, got error: %v", err)
 		}
@@ -169,7 +169,7 @@ func TestFirstRunExperience(t *testing.T) {
 		}
 
 		// Test shutdown process
-		err = app.OnShutdown(ctx)
+		err = app.ServiceShutdown()
 		if err != nil {
 			t.Errorf("Expected successful shutdown, got error: %v", err)
 		}
