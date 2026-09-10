@@ -153,7 +153,7 @@ func TestElevatedWaiterWaitReportsExitCode(t *testing.T) {
 // the contract processWaiter.Cancel documents (manager.go) and the one F1/F2
 // exist to make race-free.
 func TestElevatedWaiterCancelAbandonsWaitWithoutKillingProcess(t *testing.T) {
-	cmd := exec.Command("cmd", "/c", "timeout", "/t", "30", "/nobreak")
+	cmd := exec.Command("ping", "-n", "31", "127.0.0.1")
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}

@@ -171,9 +171,11 @@ func shellExecuteRunas(exePath, params, workingDir string) (windows.Handle, erro
 // process and cancelEvent are guarded by mu together with waiting/closed/
 // cancelled so that SetEvent (in Cancel) and CloseHandle (in Wait and Cancel)
 // can never race each other: both only ever touch the handles while holding
-// mu, so a Cancel landing after the handles are closed is structurally
-// impossible rather than merely unlikely. mu is never held across the
-// blocking WaitForMultipleObjects call, so Cancel can always make progress.
+// mu. This guarantee requires that Wait is called at most once (waiting is a
+// bool, not a counter; a second concurrent Wait would corrupt the state).
+// Under that precondition, a Cancel landing after the handles are closed is
+// structurally impossible rather than merely unlikely. mu is never held across
+// the blocking WaitForMultipleObjects call, so Cancel can always make progress.
 type elevatedWaiter struct {
 	mu          sync.Mutex
 	process     windows.Handle
@@ -185,6 +187,7 @@ type elevatedWaiter struct {
 }
 
 // Wait blocks until the elevated process exits or the manager cancels.
+// Must be called at most once.
 func (w *elevatedWaiter) Wait() error {
 	w.mu.Lock()
 	if w.closed || w.cancelled {
