@@ -8,9 +8,11 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // countingExtract returns an extract stub that records how many times it was
@@ -339,6 +341,183 @@ func TestDeleteCustomIcon(t *testing.T) {
 	}
 	if err := extractor.DeleteCustomIcon(filepath.Join(t.TempDir(), "outside.png")); err == nil {
 		t.Error("deletion outside the custom icons directory was allowed")
+	}
+}
+
+func TestCacheFileNameShape(t *testing.T) {
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+	info, err := os.Stat(exePath)
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+
+	name := cacheFileName(exePath, info)
+
+	// Digest + two integers only: no component of a config-supplied path
+	// reaches the filesystem, so "..", colons, and reserved device names are
+	// structurally impossible in a cache filename.
+	re := regexp.MustCompile(`^icon_[0-9a-f]{16}_-?\d+_\d+\.png$`)
+	if !re.MatchString(name) {
+		t.Errorf("cacheFileName = %q, want the form icon_<16 hex>_<mtime>_<size>.png", name)
+	}
+	if strings.Contains(name, filepath.Base(exePath)) {
+		t.Errorf("cacheFileName = %q leaks the executable name", name)
+	}
+}
+
+func TestCacheFileNameIsStableAndPathSpecific(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.exe")
+	b := filepath.Join(dir, "b.exe")
+	writeExecutable(t, a, "MZ")
+	writeExecutable(t, b, "MZ")
+	infoA, _ := os.Stat(a)
+	infoB, _ := os.Stat(b)
+
+	if cacheFileName(a, infoA) != cacheFileName(a, infoA) {
+		t.Error("cacheFileName is not stable for the same input")
+	}
+	if cacheFileName(a, infoA) == cacheFileName(b, infoB) {
+		t.Error("two different paths produced the same cache filename")
+	}
+}
+
+func TestExtractFromExecutable_CacheHitSkipsExtraction(t *testing.T) {
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, calls := countingExtract(solidRGBA(48, 48, color.RGBA{R: 200, G: 100, B: 50, A: 255}), nil)
+	extractor.extract = extract
+
+	first, err := extractor.GetIcon(exePath, "")
+	if err != nil {
+		t.Fatalf("first GetIcon: %v", err)
+	}
+	second, err := extractor.GetIcon(exePath, "")
+	if err != nil {
+		t.Fatalf("second GetIcon: %v", err)
+	}
+
+	if *calls != 1 {
+		t.Errorf("extract called %d times across two GetIcon calls, want 1 (the second must be a cache hit)", *calls)
+	}
+	if b := second.Icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("cached icon is %dx%d, want 32x32", b.Dx(), b.Dy())
+	}
+	// The cached round-trip must reproduce the pixels, not just the geometry.
+	// Compare through color.Color.RGBA() rather than a concrete type
+	// assertion: the fresh path yields *image.RGBA, while png.Decode yields
+	// *image.NRGBA for an 8-bit RGBA PNG.
+	fr, fg, fb, fa := first.Icon.At(16, 16).RGBA()
+	sr, sg, sb, sa := second.Icon.At(16, 16).RGBA()
+	if fr != sr || fg != sg || fb != sb || fa != sa {
+		t.Errorf("cached centre pixel = (%d,%d,%d,%d), want (%d,%d,%d,%d)", sr, sg, sb, sa, fr, fg, fb, fa)
+	}
+}
+
+func TestExtractFromExecutable_MtimeChangeInvalidatesCache(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache")
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	extractor := NewIconExtractor(cacheDir)
+	extract, calls := countingExtract(solidRGBA(48, 48, color.RGBA{A: 255}), nil)
+	extractor.extract = extract
+
+	if _, err := extractor.GetIcon(exePath, ""); err != nil {
+		t.Fatalf("first GetIcon: %v", err)
+	}
+
+	// Simulate a client patch that leaves the file the same size.
+	newTime := time.Now().Add(2 * time.Hour)
+	if err := os.Chtimes(exePath, newTime, newTime); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+
+	if _, err := extractor.GetIcon(exePath, ""); err != nil {
+		t.Fatalf("second GetIcon: %v", err)
+	}
+
+	if *calls != 2 {
+		t.Errorf("extract called %d times, want 2 (a changed mtime must be a cache miss)", *calls)
+	}
+
+	matches, err := filepath.Glob(filepath.Join(cacheDir, cacheGlob(exePath)))
+	if err != nil {
+		t.Fatalf("Glob: %v", err)
+	}
+	if len(matches) != 1 {
+		t.Errorf("%d cache files for one executable, want 1 (the stale entry must be pruned): %v", len(matches), matches)
+	}
+}
+
+func TestExtractFromExecutable_SizeChangeInvalidatesCache(t *testing.T) {
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, calls := countingExtract(solidRGBA(48, 48, color.RGBA{A: 255}), nil)
+	extractor.extract = extract
+
+	if _, err := extractor.GetIcon(exePath, ""); err != nil {
+		t.Fatalf("first GetIcon: %v", err)
+	}
+
+	info, err := os.Stat(exePath)
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	writeExecutable(t, exePath, "MZ-and-then-some-more-bytes")
+	// Pin the mtime back so size is the only thing that changed.
+	if err := os.Chtimes(exePath, info.ModTime(), info.ModTime()); err != nil {
+		t.Fatalf("Chtimes: %v", err)
+	}
+
+	if _, err := extractor.GetIcon(exePath, ""); err != nil {
+		t.Fatalf("second GetIcon: %v", err)
+	}
+
+	if *calls != 2 {
+		t.Errorf("extract called %d times, want 2 (a changed size must be a cache miss)", *calls)
+	}
+}
+
+// TestExtractFromExecutable_UnwritableCacheStillReturnsIcon covers FR-13:
+// rendering must not depend on a writable cache directory.
+func TestExtractFromExecutable_UnwritableCacheStillReturnsIcon(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("directory mode bits do not deny writes on Windows")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache")
+	if err := os.MkdirAll(cacheDir, 0o555); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(cacheDir, 0o755) })
+
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	extractor := NewIconExtractor(cacheDir)
+	extract, _ := countingExtract(solidRGBA(48, 48, color.RGBA{A: 255}), nil)
+	extractor.extract = extract
+
+	result, err := extractor.GetIcon(exePath, "")
+	if err != nil {
+		t.Fatalf("GetIcon failed on an unwritable cache dir; a cache write failure must not be fatal: %v", err)
+	}
+	if b := result.Icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("icon is %dx%d, want 32x32", b.Dx(), b.Dy())
 	}
 }
 

@@ -2,9 +2,11 @@ package icons
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"image"
 	"image/png"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,26 +173,137 @@ func (e *IconExtractor) GetCustomIconsDir() string {
 	return e.customIconsDir
 }
 
+// cacheKey is the first 8 bytes of the SHA-256 of the executable's cleaned
+// absolute path, hex-encoded — 16 characters. Over a key space of tens of
+// local paths there is no realistic collision, and it keeps cache filenames
+// short: the previous scheme hex-expanded the whole path, roughly 2.2x its
+// length, which scaled toward the Windows path limit.
+func cacheKey(absPath string) string {
+	sum := sha256.Sum256([]byte(absPath))
+	return fmt.Sprintf("%x", sum[:8])
+}
+
+// cacheFileName encodes the cache entry's full identity — path digest, mtime,
+// and size — into the filename itself. Lookup is therefore "stat the
+// executable, build the name, stat the name": a patched client yields a
+// different name, i.e. a miss, with no comparison logic to get wrong and no
+// window in which a PNG and its sidecar metadata disagree.
+func cacheFileName(absPath string, info os.FileInfo) string {
+	return fmt.Sprintf("icon_%s_%d_%d.png", cacheKey(absPath), info.ModTime().UnixNano(), info.Size())
+}
+
+// cacheGlob matches every cache entry for an executable, current or stale.
+func cacheGlob(absPath string) string {
+	return fmt.Sprintf("icon_%s_*.png", cacheKey(absPath))
+}
+
+// loadCachedIcon reads a cached PNG. A miss or a corrupt file is reported as an
+// error and treated by the caller as a miss.
+func (e *IconExtractor) loadCachedIcon(cachePath string) (image.Image, error) {
+	file, err := os.Open(cachePath)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	return png.Decode(file)
+}
+
+// saveIconToCache writes the icon and then removes every other entry for the
+// same executable, bounding a given executable to one cache file.
+func (e *IconExtractor) saveIconToCache(icon image.Image, cachePath string) error {
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return fmt.Errorf("failed to create cache directory: %w", err)
+	}
+
+	file, err := os.Create(cachePath)
+	if err != nil {
+		return fmt.Errorf("failed to create cache file: %w", err)
+	}
+	defer file.Close()
+
+	if err := png.Encode(file, icon); err != nil {
+		return fmt.Errorf("failed to encode icon as PNG: %w", err)
+	}
+
+	return nil
+}
+
+// pruneStaleCacheEntries removes entries for absPath other than keepPath.
+func (e *IconExtractor) pruneStaleCacheEntries(absPath, keepPath string) {
+	matches, err := filepath.Glob(filepath.Join(e.cacheDir, cacheGlob(absPath)))
+	if err != nil {
+		log.Printf("icons: failed to scan cache for stale entries of %q: %v", absPath, err)
+		return
+	}
+	for _, match := range matches {
+		if match == keepPath {
+			continue
+		}
+		if err := os.Remove(match); err != nil {
+			log.Printf("icons: failed to remove stale cache entry %q: %v", match, err)
+		}
+	}
+}
+
 // extractFromExecutable reads the icon embedded in an executable and scales it
 // to 32x32. It returns an error, and no image, when the executable is missing
 // or unreadable, when it carries no icon, or when the platform has no
 // extraction implementation. No substitute image is ever produced.
+//
+// Results are cached on disk, keyed by the executable's path digest, mtime,
+// and size, so a repeated request for the same unmodified executable skips
+// extraction entirely. A cache write failure is logged and otherwise ignored:
+// rendering must not depend on a writable cache directory.
 func (e *IconExtractor) extractFromExecutable(executablePath string) (*ExtractorResult, error) {
 	if e.extract == nil {
 		panic("icons: IconExtractor.extract is nil; construct with NewIconExtractor")
 	}
 
-	if _, err := os.Stat(executablePath); err != nil {
+	info, err := os.Stat(executablePath)
+	if err != nil {
 		return nil, fmt.Errorf("cannot read executable %q: %w", executablePath, err)
 	}
 
-	icon, err := e.extract(executablePath)
+	// Clean + Abs first so C:\Games\ms.exe and C:\Games\..\Games\ms.exe share
+	// an entry. Case folding on Windows is skipped deliberately: a duplicate
+	// entry costs about 2 KB.
+	absPath, err := filepath.Abs(filepath.Clean(executablePath))
+	if err != nil {
+		return nil, fmt.Errorf("cannot resolve executable path %q: %w", executablePath, err)
+	}
+	cachePath := filepath.Join(e.cacheDir, cacheFileName(absPath, info))
+
+	if cached, err := e.loadCachedIcon(cachePath); err == nil {
+		return &ExtractorResult{
+			Icon:         cached,
+			Size:         IconSize32x32,
+			OriginalPath: executablePath,
+			CustomIcon:   "",
+		}, nil
+	} else if !os.IsNotExist(err) {
+		// A corrupt or unreadable cache entry is a miss, not a failure — but it
+		// is not silent either.
+		log.Printf("icons: ignoring unreadable cache entry %q: %v", cachePath, err)
+	}
+
+	icon, err := e.extract(absPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to extract icon from %q: %w", executablePath, err)
 	}
 
+	scaled := ScaleToFit(icon, IconSize32x32.Width)
+
+	// The icon is already in hand; rendering must not depend on a writable
+	// cache directory (FR-13).
+	if err := e.saveIconToCache(scaled, cachePath); err != nil {
+		log.Printf("icons: failed to cache icon for %q: %v", executablePath, err)
+	} else {
+		e.pruneStaleCacheEntries(absPath, cachePath)
+	}
+
 	return &ExtractorResult{
-		Icon:         ScaleToFit(icon, IconSize32x32.Width),
+		Icon:         scaled,
 		Size:         IconSize32x32,
 		OriginalPath: executablePath,
 		CustomIcon:   "",
