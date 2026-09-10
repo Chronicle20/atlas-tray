@@ -2,6 +2,7 @@ package icons
 
 import (
 	"bytes"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/color"
@@ -528,5 +529,57 @@ func TestGetCustomIconsDir(t *testing.T) {
 	want := filepath.Join(filepath.Dir(cacheDir), "custom-icons")
 	if got := extractor.GetCustomIconsDir(); got != want {
 		t.Errorf("GetCustomIconsDir() = %s, want %s", got, want)
+	}
+}
+
+func TestGetIconDataURL_DecodesTo32x32PNG(t *testing.T) {
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, _ := countingExtract(solidRGBA(48, 48, color.RGBA{R: 7, G: 8, B: 9, A: 255}), nil)
+	extractor.extract = extract
+
+	dataURL, err := extractor.GetIconDataURL(exePath, "")
+	if err != nil {
+		t.Fatalf("GetIconDataURL: %v", err)
+	}
+
+	const prefix = "data:image/png;base64,"
+	if !strings.HasPrefix(dataURL, prefix) {
+		t.Fatalf("data URL = %.40q..., want the %q prefix", dataURL, prefix)
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(dataURL, prefix))
+	if err != nil {
+		t.Fatalf("payload is not valid base64: %v", err)
+	}
+	img, format, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("payload is not a decodable image: %v", err)
+	}
+	if format != "png" {
+		t.Errorf("format = %q, want png", format)
+	}
+	if b := img.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("decoded image is %dx%d, want 32x32", b.Dx(), b.Dy())
+	}
+}
+
+func TestGetIconDataURL_PropagatesErrors(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "gone.exe")
+
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, _ := countingExtract(solidRGBA(32, 32, color.RGBA{A: 255}), nil)
+	extractor.extract = extract
+
+	dataURL, err := extractor.GetIconDataURL(missing, "")
+	if err == nil {
+		t.Fatal("GetIconDataURL succeeded for a nonexistent executable")
+	}
+	if dataURL != "" {
+		t.Errorf("dataURL = %q, want empty on error", dataURL)
 	}
 }

@@ -3,6 +3,7 @@ package icons
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"image"
 	"image/png"
@@ -78,6 +79,25 @@ func (e *IconExtractor) GetIcon(executablePath, customIconPath string) (*Extract
 	}
 
 	return e.extractFromExecutable(executablePath)
+}
+
+// GetIconDataURL returns the installation's 32x32 icon as an RFC 2397 data URL
+// suitable for an <img src> inside the webview. A WebView2 document served from
+// an app:// origin cannot load an absolute filesystem path, which is why the
+// bytes travel inline. At 1-3 KB per 32x32 PNG and tens of installations, the
+// total stays well under 100 KB.
+func (e *IconExtractor) GetIconDataURL(executablePath, customIconPath string) (string, error) {
+	result, err := e.GetIcon(executablePath, customIconPath)
+	if err != nil {
+		return "", err
+	}
+
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, result.Icon); err != nil {
+		return "", fmt.Errorf("failed to encode icon as PNG: %w", err)
+	}
+
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()), nil
 }
 
 // loadCustomIcon loads a custom icon from a file path
@@ -283,7 +303,10 @@ func (e *IconExtractor) extractFromExecutable(executablePath string) (*Extractor
 		}, nil
 	} else if !os.IsNotExist(err) {
 		// A corrupt or unreadable cache entry is a miss, not a failure — but it
-		// is not silent either.
+		// is not silent either. This is a deliberate, sanctioned exception to
+		// the "no err == nil followed by silent fallthrough" rule: the miss
+		// path below still runs, but only because this log line surfaces the
+		// swallowed error first. Do not delete the log without noticing that.
 		log.Printf("icons: ignoring unreadable cache entry %q: %v", cachePath, err)
 	}
 

@@ -554,6 +554,32 @@ func parseArguments(args string) ([]string, error) {
 	return result, nil
 }
 
+// GetInstallationIconDataURL returns the installation's icon as a
+// data:image/png;base64 URL. Precedence is the extractor's: a configured custom
+// icon wins, otherwise the icon embedded in the executable.
+func (im *InstallationManager) GetInstallationIconDataURL(region string, installationIndex int) (string, error) {
+	im.configLock.RLock()
+	defer im.configLock.RUnlock()
+
+	installations, exists := im.config[region]
+	if !exists {
+		return "", fmt.Errorf("region '%s' not found", region)
+	}
+
+	if installationIndex < 0 || installationIndex >= len(installations) {
+		return "", fmt.Errorf("installation index %d out of range for region '%s'", installationIndex, region)
+	}
+
+	installation := installations[installationIndex]
+
+	dataURL, err := im.iconExtractor.GetIconDataURL(installation.Path, installation.Icon)
+	if err != nil {
+		return "", fmt.Errorf("failed to get icon for installation '%s': %w", installation.Name, err)
+	}
+
+	return dataURL, nil
+}
+
 // GetInstallationIcon extracts and returns the icon for a specific installation
 func (im *InstallationManager) GetInstallationIcon(region string, installationIndex int) (*icons.ExtractorResult, error) {
 	im.configLock.RLock()
