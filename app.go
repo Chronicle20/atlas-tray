@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log"
+	"os"
 	"time"
 
 	"github.com/Chronicle20/atlas-tray/config"
@@ -21,6 +22,10 @@ type App struct {
 	configManager       *config.ConfigManager
 	trayManager         *tray.TrayManager
 	installationManager *launcher.InstallationManager
+
+	// quitFunc shuts the application down. Injected from main.go rather than
+	// captured, so the pre-Run window and the tests have a safe nil to check.
+	quitFunc func()
 }
 
 // Compile-time proof that App is actually registered for the lifecycle
@@ -233,6 +238,12 @@ func (a *App) SetTrayManager(trayManager *tray.TrayManager) {
 	a.trayManager = trayManager
 }
 
+// SetQuitFunc registers the application shutdown function. main.go must call
+// this before trayManager.Initialize(), which builds the menu.
+func (a *App) SetQuitFunc(quit func()) {
+	a.quitFunc = quit
+}
+
 // ShowMainWindow shows the main window via tray manager
 func (a *App) ShowMainWindow() {
 	if a.trayManager != nil {
@@ -285,21 +296,30 @@ func (a *App) HandleWindowClose() bool {
 	return true // Allow normal window close
 }
 
-// LaunchInstallation launches a MapleStory installation by region and installation index
-func (a *App) LaunchInstallation(region string, installationIndex int) (string, error) {
+// LaunchInstallation launches a MapleStory installation by region and installation index.
+//
+// The LaunchResult, not the error, is how the frontend distinguishes a normal
+// launch from an elevated one from a cancelled one — string-matching an error
+// message for that would break the moment Windows localizes it.
+func (a *App) LaunchInstallation(region string, installationIndex int) (launcher.LaunchResult, error) {
 	if a.installationManager == nil {
-		return "", fmt.Errorf("installation manager not initialized")
+		return launcher.LaunchResult{}, fmt.Errorf("installation manager not initialized")
 	}
 
 	log.Printf("Launching installation %d from region '%s'", installationIndex, region)
-	processID, err := a.installationManager.LaunchInstallation(region, installationIndex)
+	result, err := a.installationManager.LaunchInstallation(region, installationIndex)
 	if err != nil {
 		log.Printf("Failed to launch installation: %v", err)
-		return "", err
+		return launcher.LaunchResult{}, err
 	}
 
-	log.Printf("Successfully launched installation with process ID: %s", processID)
-	return processID, nil
+	if result.Cancelled {
+		log.Printf("Launch of installation %d from region '%s' was cancelled at the UAC prompt", installationIndex, region)
+		return result, nil
+	}
+
+	log.Printf("Successfully launched installation with process ID: %s (elevated: %v)", result.ProcessID, result.Elevated)
+	return result, nil
 }
 
 // GetRunningProcesses returns all currently running MapleStory processes
@@ -334,6 +354,50 @@ func (a *App) TerminateProcess(processID string) error {
 	}
 
 	log.Printf("Successfully terminated process: %s", processID)
+	return nil
+}
+
+// IsElevated reports whether atlas-tray is running with administrator rights.
+// Always false on non-Windows builds.
+func (a *App) IsElevated() bool {
+	return launcher.IsProcessElevated()
+}
+
+// RestartAsAdministrator relaunches atlas-tray elevated and shuts this instance
+// down.
+//
+// The ordering is the requirement: the elevated instance is confirmed started
+// before quitFunc runs, so a declined prompt leaves the user with a running
+// launcher rather than none at all. A declined prompt returns nil (FR-29) —
+// cancellation is not an error condition, and callers must not read nil as
+// "the restart happened": on success this process is already exiting.
+func (a *App) RestartAsAdministrator() error {
+	if launcher.IsProcessElevated() {
+		log.Println("RestartAsAdministrator called while already elevated; nothing to do")
+		return nil
+	}
+
+	exePath, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("cannot determine own executable path: %w", err)
+	}
+
+	if err := launcher.RunasSelf(exePath); err != nil {
+		if launcher.IsElevationCancelled(err) {
+			log.Println("Elevated restart declined at the UAC prompt; continuing unelevated")
+			return nil
+		}
+		return fmt.Errorf("failed to restart as administrator: %w", err)
+	}
+
+	if a.quitFunc == nil {
+		return fmt.Errorf("elevated instance started but this instance cannot shut down: no quit function registered")
+	}
+
+	// The existing shutdown sequence persists window state and settings, and
+	// deliberately leaves launched games running.
+	log.Println("Elevated instance started; shutting this one down")
+	a.quitFunc()
 	return nil
 }
 
@@ -486,28 +550,28 @@ func processesToInfo(processes map[string]*launcher.Process) map[string]launcher
 }
 
 // RetryFailedProcess attempts to retry launching a failed installation
-func (a *App) RetryFailedProcess(processID string) (string, error) {
+func (a *App) RetryFailedProcess(processID string) (launcher.LaunchResult, error) {
 	if a.installationManager == nil {
-		return "", fmt.Errorf("installation manager not initialized")
+		return launcher.LaunchResult{}, fmt.Errorf("installation manager not initialized")
 	}
 
 	// Get the failed process details
 	failedProcesses := a.installationManager.GetFailedProcesses()
 	process, exists := failedProcesses[processID]
 	if !exists {
-		return "", fmt.Errorf("failed process %s not found", processID)
+		return launcher.LaunchResult{}, fmt.Errorf("failed process %s not found", processID)
 	}
 
 	// Check if the error is retryable
 	if process.Error != nil && !process.Error.Retryable {
-		return "", fmt.Errorf("process error is not retryable: %s", process.Error.Message)
+		return launcher.LaunchResult{}, fmt.Errorf("process error is not retryable: %s", process.Error.Message)
 	}
 
 	// Find the installation index for retry
 	region := process.Region
 	installationIndex, found := a.installationManager.FindInstallationIndex(region, process.Installation.Name, process.Installation.Path)
 	if !found {
-		return "", fmt.Errorf("installation not found for retry")
+		return launcher.LaunchResult{}, fmt.Errorf("installation not found for retry")
 	}
 
 	// Clean up the old failed process

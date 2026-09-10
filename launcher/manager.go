@@ -325,9 +325,18 @@ func NewInstallationManager(config config.Config) *InstallationManager {
 		startUnelevated:   func(cmd *exec.Cmd) error { return cmd.Start() },
 		elevationRequired: make(map[string]struct{}),
 		elevatedLaunch:    elevatedLaunch,
-		selfElevated:      isProcessElevated,
+		selfElevated:      IsProcessElevated,
 	}
 }
+
+// IsProcessElevated reports whether atlas-tray is running with an elevated
+// token. Memoized: a process's elevation cannot change during its lifetime, and
+// both the frontend and the terminate guard ask repeatedly.
+var IsProcessElevated = sync.OnceValue(isProcessElevated)
+
+// RunasSelf relaunches exePath elevated through the shell's runas verb. Returns
+// an ERROR_CANCELLED-bearing error if the user declines the prompt.
+func RunasSelf(exePath string) error { return runasSelf(exePath) }
 
 // needsElevation reports whether this installation is already known to
 // require administrator rights in this session.

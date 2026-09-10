@@ -48,3 +48,8 @@ func isElevationRequired(err error) bool {
 func isElevationCancelled(err error) bool {
 	return errorHasCode(err, errElevationCancelled)
 }
+
+// IsElevationCancelled reports whether err represents a declined UAC prompt.
+// Exported for app.go, which must treat a declined restart as a no-op rather
+// than an error.
+func IsElevationCancelled(err error) bool { return isElevationCancelled(err) }
