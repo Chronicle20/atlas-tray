@@ -1,10 +1,15 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  // Tailwind v4 has no implicit build step: without this plugin the
+  // `@tailwind utilities` directive that `@import "tailwindcss"` pulls in is
+  // never expanded, every utility class in the app silently resolves to
+  // nothing, and the UI renders as unstyled HTML flow.
+  plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
