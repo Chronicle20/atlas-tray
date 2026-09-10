@@ -13,7 +13,7 @@ env:
   # Kept in step with github.com/wailsapp/wails/v3 in go.mod by the Renovate
   # custom manager in .github/renovate.json, and asserted equal in CI by the
   # "Verify Wails CLI version matches go.mod" steps below.
-  WAILS_VERSION: 'v3.0.0-alpha.24'
+  WAILS_VERSION: 'v3.0.0-beta.20'
 
 jobs:
   build:
@@ -99,10 +99,14 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v7
       
+    # Wails v3 beta builds against GTK4 / WebKitGTK 6.0 on Linux by default
+    # (pkg-config: gtk4 webkitgtk-6.0). GTK3 is now behind a `gtk3` build tag.
+    # These are only needed so the lint job can compile the Linux cgo paths and
+    # install the wails3 CLI - the application itself ships Windows-only.
     - name: Install Linux dependencies for Wails
       run: |
         sudo apt-get update
-        sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+        sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
       
     - name: Setup Go
       uses: actions/setup-go@v7
