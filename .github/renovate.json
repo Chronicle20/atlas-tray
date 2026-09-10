@@ -1,0 +1,121 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "America/New_York",
+  "schedule": ["before 6am on monday"],
+  "dependencyDashboard": true,
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "enabledManagers": ["gomod", "npm", "github-actions", "custom.regex"],
+  "platformAutomerge": false,
+  "automergeType": "pr",
+  "automergeSchedule": ["at any time"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Keep WAILS_VERSION in the workflows in step with github.com/wailsapp/wails/v3 in go.mod, so the CLI and library bump in one PR",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/"],
+      "matchStrings": ["WAILS_VERSION:\\s*['\"]?(?<currentValue>v[0-9][^'\"\\s]*)['\"]?"],
+      "depNameTemplate": "github.com/wailsapp/wails/v3",
+      "datasourceTemplate": "go",
+      "versioningTemplate": "semver"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Group Go module updates into one PR; the Wails rule at the end of this array pulls Wails back out into its own",
+      "matchManagers": ["gomod"],
+      "groupName": "go dependencies"
+    },
+    {
+      "description": "Group GitHub Actions updates into one PR",
+      "matchManagers": ["github-actions"],
+      "groupName": "github actions"
+    },
+    {
+      "description": "Group Radix UI primitives; they release in lockstep",
+      "matchPackageNames": ["@radix-ui/**"],
+      "groupName": "radix-ui"
+    },
+    {
+      "description": "Group dnd-kit packages; core, sortable and utilities are version-coupled",
+      "matchPackageNames": ["@dnd-kit/**"],
+      "groupName": "dnd-kit"
+    },
+    {
+      "description": "npm defaults to rangeStrategy replace, so a caret range like ^18.2.0 absorbs most new releases silently and package.json/the lockfile never move; bump keeps them in step and is what makes the npm grouping and automerge rules below actually reachable",
+      "matchManagers": ["npm"],
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "Group the frontend build and type tooling",
+      "matchPackageNames": [
+        "typescript",
+        "vite",
+        "@vitejs/plugin-react",
+        "@types/**",
+        "eslint",
+        "eslint-**",
+        "@typescript-eslint/**",
+        "postcss",
+        "autoprefixer"
+      ],
+      "groupName": "frontend tooling"
+    },
+    {
+      "description": "Automerge Actions bumps: a deprecated runner action is what broke main before, and CI genuinely verifies these",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["digest", "patch", "minor"],
+      "automerge": true
+    },
+    {
+      "description": "Automerge devDependency patch and minor updates: tsc and npm run build genuinely verify the frontend toolchain",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["devDependencies"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "automerge": true
+    },
+    {
+      "description": "Automerge runtime npm patch updates, batched into a single PR",
+      "matchManagers": ["npm"],
+      "matchDepTypes": ["dependencies"],
+      "matchUpdateTypes": ["patch"],
+      "groupName": "npm patch updates",
+      "automerge": true
+    },
+    {
+      "description": "Never automerge the packages carrying UI behaviour: there is no frontend test runner, and tsc cannot catch a drag-and-drop or layout regression. Not scoped by depType, because tailwindcss is a devDependency here and would otherwise fall through to the devDependency automerge rule above",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor"],
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "tailwindcss",
+        "@tailwindcss/vite",
+        "@dnd-kit/**"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Every major update in every manager is a human decision",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    },
+    {
+      "description": "Wails v3 is pre-1.0 and its API changes between alphas; CI cannot verify the tray, window state, or process launch. Last in this array on purpose, so it overrides every rule above: own PR, never automerged, and prereleases are followed explicitly",
+      "matchPackageNames": [
+        "github.com/wailsapp/wails/v3",
+        "github.com/wailsapp/wails/v3/**"
+      ],
+      "groupName": "wails v3",
+      "automerge": false,
+      "ignoreUnstable": false,
+      "respectLatest": false,
+      "addLabels": ["wails-alpha"],
+      "prBodyNotes": [
+        "⚠️ **Manual Windows check required before merge.** CI proves only that this compiles and unit tests pass. Verify on Windows: the tray icon renders, the window opens and restores, and launching an installation works. See CLAUDE.md, \"Platform Reality\".",
+        "This PR should also bump `WAILS_VERSION` in both workflow files. If it does not, the `Verify Wails CLI version matches go.mod` step will fail — fix it by editing `WAILS_VERSION`, not by weakening the check."
+      ]
+    }
+  ]
+}
