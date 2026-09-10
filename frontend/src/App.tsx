@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
 import { Events, Window } from "@wailsio/runtime";
-import { Plus, RefreshCw } from "lucide-react";
-import { GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState, UpdateWindowVisibility } from '../bindings/github.com/Chronicle20/atlas-tray/app';
+import { Plus, RefreshCw, ShieldAlert } from "lucide-react";
+import { GetConfig, IsElevated, LaunchInstallation, RestartAsAdministrator, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState, UpdateWindowVisibility } from '../bindings/github.com/Chronicle20/atlas-tray/app';
 import { Config, Installation } from '../bindings/github.com/Chronicle20/atlas-tray/config/models';
 import { RegionSection } from './components/RegionSection';
 import { AddEntryDialog } from './components/AddEntryDialog';
@@ -16,6 +16,10 @@ function App() {
   const [config, setConfig] = useState<Config>({});
   const [loading, setLoading] = useState(true);
   const [launching, setLaunching] = useState<string | null>(null);
+  // Whether atlas-tray itself is running elevated. A process's elevation cannot
+  // change while it runs, so this is read once at startup.
+  const [isElevated, setIsElevated] = useState(true);
+  const [restartingAsAdmin, setRestartingAsAdmin] = useState(false);
   const { toast } = useToast();
 
   // Bumped on every config reload so each row refetches its icon. Necessary
@@ -114,7 +118,28 @@ function App() {
   // Load configuration on component mount
   useEffect(() => {
     loadConfig();
+    loadElevationState();
   }, []);
+
+  const loadElevationState = async () => {
+    try {
+      setIsElevated(await IsElevated());
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to determine elevation state';
+      toast({
+        variant: "destructive",
+        title: "Elevation Check Failed",
+        description: errorMessage,
+      });
+      console.error('Could not determine elevation state:', err);
+      // Degrade to offering the restart-as-admin action rather than hiding
+      // it: RestartAsAdministrator is a documented no-op when already
+      // elevated, so showing it to an elevated user is harmless, but
+      // hiding it from an unelevated user with a failed probe removes
+      // their only path to elevation.
+      setIsElevated(false);
+    }
+  };
 
   const loadConfig = async () => {
     setLoading(true);
@@ -141,11 +166,37 @@ function App() {
     
     try {
       console.log(`Launching installation ${installationIndex} from region ${region}`);
-      await LaunchInstallation(region, installationIndex);
-      console.log('Launch successful');
-      
-      // Show success notification
+      const result = await LaunchInstallation(region, installationIndex);
+
       const installation = config[region]?.[installationIndex];
+
+      // The user declined the UAC prompt. That is a deliberate choice, not a
+      // failure, so it gets no toast at all.
+      if (result.cancelled) {
+        console.log('Launch cancelled at the UAC prompt');
+        return;
+      }
+
+      console.log('Launch successful');
+
+      // Informational, not destructive: the elevation was requested by the
+      // installation, not by an error. Shown only on the first elevated launch
+      // of this installation this session — Go owns that bookkeeping, so it
+      // survives a webview reload.
+      if (result.elevated && result.firstElevation) {
+        toast({
+          variant: "default",
+          title: "Launched with elevation",
+          description: `${installation?.name || 'Installation'} requires administrator rights — launched with elevation.`,
+        });
+        return;
+      }
+
+      if (result.elevated) {
+        return;
+      }
+
+      // Show success notification
       toast({
         variant: "success",
         title: "Launch Successful",
@@ -162,6 +213,28 @@ function App() {
       console.error('Launch error:', err);
     } finally {
       setLaunching(null);
+    }
+  };
+
+  const handleRestartAsAdministrator = async () => {
+    setRestartingAsAdmin(true);
+    try {
+      // Resolving means either this process is exiting or the user declined —
+      // both of which are silent. Only a rejection is worth reporting.
+      await RestartAsAdministrator();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to restart as administrator';
+      toast({
+        variant: "destructive",
+        title: "Restart Failed",
+        description: errorMessage,
+      });
+      console.error('Restart as administrator error:', err);
+    } finally {
+      // Not reached on the success path when the process is exiting — that's
+      // fine. On decline or error the app keeps running, so the flag must
+      // clear here or the button would stay disabled forever.
+      setRestartingAsAdmin(false);
     }
   };
 
@@ -294,6 +367,20 @@ function App() {
         </div>
         
         <div className="flex items-center gap-2">
+          {!isElevated && (
+            <Button
+              onClick={handleRestartAsAdministrator}
+              variant="outline"
+              size="sm"
+              disabled={restartingAsAdmin}
+              className="flex items-center gap-2"
+              title="Restart atlas-tray with administrator rights"
+              aria-label="Restart as administrator"
+            >
+              <ShieldAlert className="w-4 h-4" />
+              Restart as admin
+            </Button>
+          )}
           <ThemeToggle />
           <Button
             onClick={loadConfig}

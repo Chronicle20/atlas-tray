@@ -1,8 +1,10 @@
 package launcher
 
 import (
+	"os"
 	"os/exec"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -122,3 +124,52 @@ func TestQuickExitIsReportedAsEarlyTermination(t *testing.T) {
 		}
 	}
 }
+
+// TestElevationSetIsRaceFree drives concurrent launches through the elevation
+// fallback so -race sees the elevationRequired map from many goroutines at once.
+func TestElevationSetIsRaceFree(t *testing.T) {
+	sleepCmd, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep command not available, skipping race test")
+	}
+
+	testConfig := make(config.Config)
+	testConfig["NA"] = []config.Installation{
+		{Name: "Elevated1", Path: sleepCmd, Args: "1"},
+		{Name: "Elevated2", Path: sleepCmd, Args: "1"},
+	}
+
+	manager := NewInstallationManager(testConfig)
+	defer manager.Shutdown()
+
+	manager.startUnelevated = func(cmd *exec.Cmd) error {
+		return &os.PathError{Op: "fork/exec", Path: cmd.Path, Err: syscall.Errno(740)}
+	}
+	manager.elevatedLaunch = func(config.Installation, string) (processWaiter, error) {
+		return &noopWaiter{done: make(chan struct{})}, nil
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(index int) {
+			defer wg.Done()
+			_, _ = manager.LaunchInstallation("NA", index%2)
+		}(i)
+	}
+	wg.Wait()
+
+	if !manager.needsElevation("NA_Elevated1") || !manager.needsElevation("NA_Elevated2") {
+		t.Error("concurrent elevated launches did not record both installations")
+	}
+}
+
+// noopWaiter stands in for an elevated process that stays alive until cancelled.
+type noopWaiter struct {
+	done chan struct{}
+	once sync.Once
+}
+
+func (w *noopWaiter) Wait() error { <-w.done; return errWaitAbandoned }
+func (w *noopWaiter) PID() int    { return 0 }
+func (w *noopWaiter) Cancel()     { w.once.Do(func() { close(w.done) }) }

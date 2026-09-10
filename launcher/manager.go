@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -19,16 +20,54 @@ import (
 
 // InstallationManager manages the launching and tracking of MapleStory installations
 type InstallationManager struct {
-	config           config.Config
-	configLock       sync.RWMutex
-	processes        map[string]*Process
-	processLock      sync.RWMutex
+	config      config.Config
+	configLock  sync.RWMutex
+	processes   map[string]*Process
+	processLock sync.RWMutex
+	// shutdown is set by Shutdown under processLock and read by trackProcess
+	// under the same lock, so an insert can never land after the shutdown
+	// snapshot was taken. Guarded by processLock; do not read it unlocked.
+	shutdown         bool
 	processCounter   uint64         // Global process counter for unique IDs
 	instanceCounters map[string]int // Track running instances per installation key
 	counterLock      sync.RWMutex   // Protect instance counters
 	ctx              context.Context
 	cancelFunc       context.CancelFunc
 	iconExtractor    *icons.IconExtractor
+
+	// startUnelevated is the normal CreateProcess start, injectable so the
+	// fallback orchestration can be driven from a Linux test without a win32
+	// call. Defaulted in NewInstallationManager.
+	//
+	// Test-injection seam only: set it before the manager is used
+	// concurrently. There is no lock protecting reads of this field, so
+	// assigning it after launches may already be in flight is a data race.
+	startUnelevated func(cmd *exec.Cmd) error
+
+	// elevationRequired remembers which installations Windows refused to
+	// start unelevated, so subsequent launches skip the doomed CreateProcess
+	// attempt. In-memory and per-process by design (PRD §6): persisting it
+	// would mean a config migration, and the cost of not persisting it is one
+	// wasted start per installation per session.
+	elevationRequired map[string]struct{}
+	elevationLock     sync.Mutex
+
+	// elevatedLaunch is the ShellExecuteEx runas path, injectable so the
+	// fallback orchestration can be driven from a Linux test.
+	//
+	// Test-injection seam only: set it before the manager is used
+	// concurrently. There is no lock protecting reads of this field, so
+	// assigning it after launches may already be in flight is a data race.
+	elevatedLaunch func(installation config.Installation, workingDir string) (processWaiter, error)
+
+	// selfElevated reports whether atlas-tray itself is running elevated.
+	// Injectable because the real implementation hard-returns false on Linux,
+	// which would make the terminate guard untestable there.
+	//
+	// Test-injection seam only: set it before the manager is used
+	// concurrently. There is no lock protecting reads of this field, so
+	// assigning it after launches may already be in flight is a data race.
+	selfElevated func() bool
 }
 
 // Process represents a running MapleStory process
@@ -38,11 +77,117 @@ type Process struct {
 	Region          string              // The region this installation belongs to
 	InstanceNumber  int                 // Instance number for this installation (1, 2, 3, etc.)
 	InstallationKey string              // Key to identify the installation (region_installationName)
-	Cmd             *exec.Cmd           // The underlying command
+	Cmd             *exec.Cmd           // The underlying command; nil for an elevated launch
+	waiter          processWaiter       // How this process's termination is observed
+	Elevated        bool                // Launched through the ShellExecuteEx runas path
 	StartTime       time.Time           // When the process was started
 	Status          ProcessStatus       // Current status of the process
 	Error           *LaunchError        // Error information if the process failed
 	EndTime         *time.Time          // When the process ended (if applicable)
+}
+
+// processWaiter reports the termination of a launched process. It abstracts the
+// two ways this application can learn that a game exited: exec.Cmd.Wait for a
+// normally launched process, and a handle wait for one started through
+// ShellExecuteEx, which returns a handle rather than an *exec.Cmd.
+//
+// One interface keeps monitorProcessWithEarlyFailureDetection a single code
+// path. That matters more than it looks: the monitor distinguishes a
+// termination during startup from a runtime failure, takes processLock and
+// counterLock in a specific order, and recovers panics because an uncaught
+// panic in a tray app is a silent process death. A second copy of it would
+// drift.
+type processWaiter interface {
+	// Wait blocks until the process terminates, returning nil for a clean exit
+	// or a non-nil error describing the failure. It is called exactly once,
+	// from the monitor goroutine.
+	Wait() error
+
+	// PID returns the process ID, or 0 if unavailable.
+	PID() int
+
+	// Cancel abandons an in-flight Wait and releases any OS resources. It is
+	// idempotent and safe to call concurrently with Wait.
+	Cancel()
+}
+
+// cmdWaiter waits on a normally launched process through exec.Cmd.
+type cmdWaiter struct {
+	cmd *exec.Cmd
+}
+
+// Wait blocks on cmd.Wait. Cmd.Wait is the only source of truth for
+// termination: polling Cmd.ProcessState races Wait's write to it, and probing
+// liveness with Signal(syscall.Signal(0)) is meaningless on Windows, where any
+// signal other than Kill fails regardless of whether the process is alive.
+func (w *cmdWaiter) Wait() error {
+	if w.cmd == nil {
+		return errWaitAbandoned
+	}
+	return w.cmd.Wait()
+}
+
+// PID returns the launched process's ID, or 0 before it has started.
+func (w *cmdWaiter) PID() int {
+	if w.cmd == nil || w.cmd.Process == nil {
+		return 0
+	}
+	return w.cmd.Process.Pid
+}
+
+// Cancel is a no-op. A launched game is independent of the launcher and must
+// outlive it, so there is nothing to release and nothing to interrupt: the
+// process is reaped by the OS, not by this application.
+func (w *cmdWaiter) Cancel() {}
+
+// errWaitAbandoned reports that this application stopped watching a process,
+// not that the process failed. Shutdown produces it. The game is still running.
+var errWaitAbandoned = errors.New("stopped tracking process")
+
+// exitCoder is satisfied by *exec.ExitError and by exitCodeError, so runtime
+// error categorization works for both launch strategies.
+type exitCoder interface {
+	ExitCode() int
+}
+
+// exitCodeError reports a non-zero exit from a process this application waited
+// on by handle rather than through exec.Cmd. Fabricating an *exec.ExitError
+// instead is not portably possible and would lie about the error's provenance.
+type exitCodeError struct {
+	code int
+}
+
+func (e exitCodeError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
+
+func (e exitCodeError) ExitCode() int { return e.code }
+
+// exitWaiter returns the waiter that observes this process's termination.
+// Several tests, and any Process built before waiters existed, set only Cmd;
+// synthesizing a cmdWaiter for that case keeps one code path in the monitor
+// rather than a nil check at every call site. Returns nil when the process has
+// neither, which the monitor treats as "nothing to watch".
+func (p *Process) exitWaiter() processWaiter {
+	if p.waiter != nil {
+		return p.waiter
+	}
+	if p.Cmd != nil {
+		return &cmdWaiter{cmd: p.Cmd}
+	}
+	return nil
+}
+
+// LaunchResult describes how a launch resolved, so the frontend can pick the
+// right feedback without string-matching an error message.
+//
+// It lives in this package rather than in app.go (a deliberate deviation from
+// PRD §5) for the same reason ProcessInfo does: it is produced here, and the
+// fallback orchestration tests need to assert on it without importing the root
+// package, which does not build on WSL.
+type LaunchResult struct {
+	ProcessID      string `json:"processId"`      // empty when Cancelled
+	Elevated       bool   `json:"elevated"`       // launched through the runas path
+	Cancelled      bool   `json:"cancelled"`      // the user declined the UAC prompt
+	FirstElevation bool   `json:"firstElevation"` // first elevated launch of this installation this session
 }
 
 // ProcessInfo is the marshallable view of a Process exposed to the frontend.
@@ -57,6 +202,7 @@ type ProcessInfo struct {
 	InstanceNumber  int                 `json:"instanceNumber"`
 	InstallationKey string              `json:"installationKey"`
 	PID             int                 `json:"pid,omitempty"`
+	Elevated        bool                `json:"elevated"`
 	StartTime       time.Time           `json:"startTime"`
 	Status          string              `json:"status"`
 	Error           *LaunchError        `json:"error,omitempty"`
@@ -76,8 +222,9 @@ func (p *Process) ToInfo() ProcessInfo {
 		Error:           p.Error,
 		EndTime:         p.EndTime,
 	}
-	if p.Cmd != nil && p.Cmd.Process != nil {
-		info.PID = p.Cmd.Process.Pid
+	info.Elevated = p.Elevated
+	if w := p.exitWaiter(); w != nil {
+		info.PID = w.PID()
 	}
 	return info
 }
@@ -114,6 +261,11 @@ const (
 	LaunchErrorEarlyTermination
 	LaunchErrorTimeout
 	LaunchErrorDirectoryNotFound
+	// Appended, never inserted: LaunchErrorType is serialized as an integer in
+	// LaunchError.Type, so moving an existing member relabels every error
+	// already recorded against it.
+	LaunchErrorElevationRequired
+	LaunchErrorElevationCancelled
 )
 
 // String returns a human-readable string representation of the launch error type
@@ -133,6 +285,10 @@ func (e LaunchErrorType) String() string {
 		return "Startup Timeout"
 	case LaunchErrorDirectoryNotFound:
 		return "Directory Not Found"
+	case LaunchErrorElevationRequired:
+		return "Elevation Required"
+	case LaunchErrorElevationCancelled:
+		return "Elevation Cancelled"
 	default:
 		return "Unknown Error"
 	}
@@ -163,14 +319,47 @@ func NewInstallationManager(config config.Config) *InstallationManager {
 	iconExtractor := icons.NewIconExtractor(cacheDir)
 
 	return &InstallationManager{
-		config:           config,
-		processes:        make(map[string]*Process),
-		processCounter:   0,
-		instanceCounters: make(map[string]int),
-		ctx:              ctx,
-		cancelFunc:       cancel,
-		iconExtractor:    iconExtractor,
+		config:            config,
+		processes:         make(map[string]*Process),
+		processCounter:    0,
+		instanceCounters:  make(map[string]int),
+		ctx:               ctx,
+		cancelFunc:        cancel,
+		iconExtractor:     iconExtractor,
+		startUnelevated:   func(cmd *exec.Cmd) error { return cmd.Start() },
+		elevationRequired: make(map[string]struct{}),
+		elevatedLaunch:    elevatedLaunch,
+		selfElevated:      IsProcessElevated,
 	}
+}
+
+// IsProcessElevated reports whether atlas-tray is running with an elevated
+// token. Memoized: a process's elevation cannot change during its lifetime, and
+// both the frontend and the terminate guard ask repeatedly.
+var IsProcessElevated = sync.OnceValue(isProcessElevated)
+
+// RunasSelf relaunches exePath elevated through the shell's runas verb. Returns
+// an ERROR_CANCELLED-bearing error if the user declines the prompt.
+func RunasSelf(exePath string) error { return runasSelf(exePath) }
+
+// needsElevation reports whether this installation is already known to
+// require administrator rights in this session.
+func (im *InstallationManager) needsElevation(installationKey string) bool {
+	im.elevationLock.Lock()
+	defer im.elevationLock.Unlock()
+
+	_, known := im.elevationRequired[installationKey]
+	return known
+}
+
+// markNeedsElevation records that this installation requires administrator
+// rights. Called only after an elevated launch has actually succeeded, so a
+// cancelled or failed attempt does not poison the set.
+func (im *InstallationManager) markNeedsElevation(installationKey string) {
+	im.elevationLock.Lock()
+	defer im.elevationLock.Unlock()
+
+	im.elevationRequired[installationKey] = struct{}{}
 }
 
 // UpdateConfig updates the configuration and reloads the installation manager
@@ -182,100 +371,243 @@ func (im *InstallationManager) UpdateConfig(config config.Config) {
 	log.Printf("Installation manager configuration updated with %d regions", len(config))
 }
 
-// LaunchInstallation launches a MapleStory installation by region and installation index
-func (im *InstallationManager) LaunchInstallation(region string, installationIndex int) (string, error) {
+// resolveInstallation copies the installation identified by region and index.
+//
+// The copy is the point: config.Installation is a flat struct of value fields,
+// so this is a genuine snapshot and nothing downstream can observe a concurrent
+// UpdateConfig mutating it mid-launch. That guarantee used to come from holding
+// configLock for the whole of LaunchInstallation, which is exactly what a
+// blocking UAC dialog made untenable.
+func (im *InstallationManager) resolveInstallation(region string, installationIndex int) (config.Installation, error) {
 	im.configLock.RLock()
 	defer im.configLock.RUnlock()
 
-	// Validate region exists
 	installations, exists := im.config[region]
 	if !exists {
-		return "", fmt.Errorf("region '%s' not found", region)
+		return config.Installation{}, fmt.Errorf("region '%s' not found", region)
 	}
 
-	// Validate installation index
 	if installationIndex < 0 || installationIndex >= len(installations) {
-		return "", fmt.Errorf("installation index %d out of range for region '%s'", installationIndex, region)
+		return config.Installation{}, fmt.Errorf("installation index %d out of range for region '%s'", installationIndex, region)
 	}
 
-	installation := installations[installationIndex]
+	return installations[installationIndex], nil
+}
 
-	// Enhanced validation with detailed error reporting
-	if launchErr := im.validateInstallationForLaunch(installation); launchErr != nil {
-		return "", fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
-	}
-
-	// Create command. Deliberately not exec.CommandContext: a launched game is
-	// independent of the launcher (requirement 2.5), and binding it to the
-	// manager's context would kill it when the launcher exits. The context
-	// governs the manager's own goroutines only.
+// buildCommand assembles the unelevated launch command.
+//
+// Deliberately not exec.CommandContext: a launched game is independent of the
+// launcher (requirement 2.5), and binding it to the manager's context would
+// kill it when the launcher exits. The context governs the manager's own
+// goroutines only.
+func buildCommand(installation config.Installation, workingDir string) (*exec.Cmd, error) {
 	cmd := exec.Command(installation.Path)
 
-	// Add command-line arguments if specified
 	if installation.Args != "" {
 		args, err := parseArguments(installation.Args)
 		if err != nil {
-			return "", fmt.Errorf("%s: Failed to parse arguments '%s': %w", LaunchErrorInvalidArguments.String(), installation.Args, err)
+			return nil, fmt.Errorf("%s: Failed to parse arguments '%s': %w", LaunchErrorInvalidArguments.String(), installation.Args, err)
 		}
 		cmd.Args = append(cmd.Args, args...)
 	}
 
-	// Set working directory to the directory containing the executable
-	workingDir := getExecutableDirectory(installation.Path)
 	cmd.Dir = workingDir
-
-	// Validate working directory exists
-	if _, err := os.Stat(workingDir); os.IsNotExist(err) {
-		return "", fmt.Errorf("%s: Working directory does not exist: %s", LaunchErrorDirectoryNotFound.String(), workingDir)
-	}
 
 	// Configure process attributes based on platform (build-tagged; see
 	// sysprocattr_windows.go / sysprocattr_other.go)
 	configureDetachedProcess(cmd)
 
-	// Start the process with detailed error handling
-	if err := cmd.Start(); err != nil {
-		launchErr := im.categorizeStartupError(err, installation.Path)
-		return "", fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
+	return cmd, nil
+}
+
+// start launches the installation and returns a waiter for its termination,
+// whether the launch was elevated, and whether this was the first elevated
+// launch of this installation in this session.
+//
+// No lock may be held by the caller: the elevated path blocks for as long as
+// the UAC consent dialog is on screen.
+//
+// A nil error is a guarantee of a non-nil waiter; callers rely on this and do
+// not nil-check before calling waiter.PID().
+func (im *InstallationManager) start(installation config.Installation, workingDir, installationKey string) (processWaiter, bool, bool, error) {
+	// FR-14: an installation already known to need elevation skips the
+	// attempt that is guaranteed to fail. FR-32: it is not a first elevation
+	// either, so the informational toast does not repeat.
+	if im.needsElevation(installationKey) {
+		waiter, err := im.elevatedLaunch(installation, workingDir)
+		if err != nil {
+			return nil, false, false, err
+		}
+		return waiter, true, false, nil
 	}
 
-	// Create installation key for instance tracking
+	cmd, err := buildCommand(installation, workingDir)
+	if err != nil {
+		return nil, false, false, err
+	}
+
+	err = im.startUnelevated(cmd)
+	switch {
+	case err == nil:
+		// FR-16: nothing is recorded. When atlas-tray is itself elevated
+		// this is the branch every launch takes, with no special-casing.
+		return &cmdWaiter{cmd: cmd}, false, false, nil
+
+	case !isElevationRequired(err):
+		// FR-12: every other start failure keeps its existing behavior.
+		return nil, false, false, err
+	}
+
+	// FR-11/FR-12: only error 740 gets here.
+	waiter, elevErr := im.elevatedLaunch(installation, workingDir)
+	if elevErr != nil {
+		// A 1223 (user cancelled the UAC prompt) is returned un-joined and
+		// un-categorized. errorHasCode uses errors.As, which stops at the
+		// first match of the target type in the joined tree; err (740) is
+		// the same type and would be visited first, so joining here would
+		// make isElevationCancelled see 740 instead of 1223 and silently
+		// break the cancellation path. Keep it bare.
+		if isElevationCancelled(elevErr) {
+			return nil, false, false, elevErr
+		}
+		// Any other elevated-launch failure joins with the original 740 so
+		// categorizeStartupError still sees that elevation was required
+		// (isElevationRequired matches via errors.Is through the join) while
+		// the elevated attempt's own failure text is preserved in the
+		// error's Message/Details.
+		return nil, false, false, errors.Join(err, elevErr)
+	}
+
+	// FR-13: recorded only after the elevated launch actually succeeded.
+	//
+	// Known and accepted: two simultaneous first launches of the same
+	// installation can both reach this point (both get 740, both elevate,
+	// both mark needsElevation) and both return FirstElevation: true,
+	// producing two identical toasts. Benign — the user already saw two UAC
+	// prompts — and not worth serializing per key for.
+	im.markNeedsElevation(installationKey)
+	return waiter, true, true, nil
+}
+
+// errManagerShutDown reports that the manager stopped tracking processes
+// before this launch could be registered. The message is user-facing: it must
+// say what happened to the game, because the game itself was already started.
+var errManagerShutDown = errors.New("the launcher is shutting down; the game was started but will no longer be tracked")
+
+// trackProcess registers a freshly started process, unless the manager has
+// already shut down.
+//
+// The shutdown check and the insert share one processLock hold, which is the
+// whole point: Shutdown sets im.shutdown, snapshots and clears the map in a
+// single critical section, so an insert either happens before that section
+// (and is in the snapshot Shutdown cancels) or is refused here. There is no
+// window in which a tracked process is invisible to Shutdown and therefore
+// left with an uncancelled waiter.
+func (im *InstallationManager) trackProcess(process *Process) error {
+	im.processLock.Lock()
+	defer im.processLock.Unlock()
+
+	if im.shutdown {
+		return errManagerShutDown
+	}
+
+	im.processes[process.ID] = process
+	return nil
+}
+
+// LaunchInstallation launches a MapleStory installation by region and installation index.
+//
+// The phases matter. No lock is held during the start phase, because starting
+// can block for as long as a UAC consent dialog is on screen, and holding
+// configLock across that would stall every config reader in the application.
+func (im *InstallationManager) LaunchInstallation(region string, installationIndex int) (LaunchResult, error) {
+	// Phase 1 - resolve. configLock is held only long enough to copy.
+	installation, err := im.resolveInstallation(region, installationIndex)
+	if err != nil {
+		return LaunchResult{}, err
+	}
+
+	// Phase 2 - validate. No locks held.
+	if launchErr := im.validateInstallationForLaunch(installation); launchErr != nil {
+		return LaunchResult{}, fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
+	}
+
+	// Validate the argument string here as well as in buildCommand, so a parse
+	// failure produces its own specific message rather than being funnelled
+	// through startup-error categorization.
+	if installation.Args != "" {
+		if _, parseErr := parseArguments(installation.Args); parseErr != nil {
+			return LaunchResult{}, fmt.Errorf("%s: Failed to parse arguments '%s': %w", LaunchErrorInvalidArguments.String(), installation.Args, parseErr)
+		}
+	}
+
+	workingDir := getExecutableDirectory(installation.Path)
+	if _, statErr := os.Stat(workingDir); os.IsNotExist(statErr) {
+		return LaunchResult{}, fmt.Errorf("%s: Working directory does not exist: %s", LaunchErrorDirectoryNotFound.String(), workingDir)
+	}
+
+	// Phase 3 - start. No locks held; this is where UAC may block.
 	installationKey := fmt.Sprintf("%s_%s", region, installation.Name)
 
-	// Generate unique process ID using atomic counter for better concurrency
+	waiter, elevated, firstElevation, err := im.start(installation, workingDir, installationKey)
+	switch {
+	case err != nil && isElevationCancelled(err):
+		// FR-17/FR-33: the user declined the UAC prompt. That is a
+		// deliberate choice, not a failure. Returning here, before phase 4,
+		// is what keeps the instance counter and the process map untouched.
+		return LaunchResult{Cancelled: true}, nil
+
+	case err != nil:
+		launchErr := im.categorizeStartupError(err, installation.Path)
+		return LaunchResult{}, fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
+	}
+
+	// Phase 4 - track, monitor, and watch for an immediate failure.
 	processCounter := atomic.AddUint64(&im.processCounter, 1)
 
-	// Get and increment instance number for this installation
 	im.counterLock.Lock()
 	instanceNumber := im.instanceCounters[installationKey] + 1
 	im.instanceCounters[installationKey] = instanceNumber
 	im.counterLock.Unlock()
 
-	// Generate unique process ID combining counter and instance info
 	processID := fmt.Sprintf("%s_inst%d_proc%d", installationKey, instanceNumber, processCounter)
 
-	// Create process tracking object
 	process := &Process{
 		ID:              processID,
 		Installation:    installation,
 		Region:          region,
 		InstanceNumber:  instanceNumber,
 		InstallationKey: installationKey,
-		Cmd:             cmd,
+		Cmd:             cmdOf(waiter),
+		waiter:          waiter,
+		Elevated:        elevated,
 		StartTime:       time.Now(),
 		Status:          ProcessStatusStarting,
 	}
 
-	// Add to process tracking
-	im.processLock.Lock()
-	im.processes[processID] = process
-	im.processLock.Unlock()
+	if err := im.trackProcess(process); err != nil {
+		// The manager shut down while this launch was in its start phase. The
+		// game itself was already started and keeps running (requirement 2.5);
+		// what we give up here is our handle on it. Release the waiter so its
+		// OS handle and any parked wait goroutine are not stranded (FR-20),
+		// and report the failure rather than returning a LaunchResult the
+		// caller would read as a tracked, monitored success.
+		if waiter != nil {
+			waiter.Cancel()
+		}
+		log.Printf("Abandoned tracking of '%s' from region '%s' (Process ID: %s): %v",
+			installation.Name, region, processID, err)
+		return LaunchResult{}, err
+	}
 
-	log.Printf("Launched '%s' from region '%s' (PID: %d, Process ID: %s)",
-		installation.Name, region, cmd.Process.Pid, processID)
+	log.Printf("Launched '%s' from region '%s' (PID: %d, Process ID: %s, elevated: %v)",
+		installation.Name, region, waiter.PID(), processID, elevated)
 
-	// Start enhanced monitoring with early failure detection
-	go im.monitorProcessWithEarlyFailureDetection(processID)
+	// Start enhanced monitoring with early failure detection. The waiter is
+	// passed directly rather than re-derived from a fresh im.processes lookup:
+	// see the comment on the not-found branch below for why that lookup alone
+	// cannot be trusted to still find this entry.
+	go im.monitorProcessWithEarlyFailureDetection(processID, waiter)
 
 	// Wait briefly to detect immediate startup failures
 	time.Sleep(100 * time.Millisecond)
@@ -305,12 +637,26 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 
 	if failed {
 		if launchErr != nil {
-			return "", fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
+			return LaunchResult{}, fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
 		}
-		return "", fmt.Errorf("Process failed to start successfully")
+		return LaunchResult{}, fmt.Errorf("Process failed to start successfully")
 	}
 
-	return processID, nil
+	return LaunchResult{
+		ProcessID:      processID,
+		Elevated:       elevated,
+		FirstElevation: firstElevation,
+	}, nil
+}
+
+// cmdOf returns the *exec.Cmd behind a waiter, or nil for a waiter that has
+// none. Process.Cmd is retained for the unelevated path and for the existing
+// tests that reach into it; an elevated process legitimately has none.
+func cmdOf(waiter processWaiter) *exec.Cmd {
+	if w, ok := waiter.(*cmdWaiter); ok {
+		return w.cmd
+	}
+	return nil
 }
 
 // GetRunningProcesses returns a list of all currently running processes
@@ -369,17 +715,31 @@ func (im *InstallationManager) TerminateProcess(processID string) error {
 		return fmt.Errorf("process %s is not running (status: %s)", processID, process.Status.String())
 	}
 
-	// Attempt graceful termination
-	if process.Cmd.Process != nil {
-		if err := process.Cmd.Process.Signal(syscall.SIGTERM); err != nil {
-			// If graceful termination fails, force kill
-			if killErr := process.Cmd.Process.Kill(); killErr != nil {
-				return fmt.Errorf("failed to terminate process: %v", killErr)
-			}
-		}
-
-		log.Printf("Terminated process %s", processID)
+	// An unelevated process cannot terminate an elevated one; the attempt fails
+	// silently. Say so instead of reporting a generic failure the user cannot
+	// act on.
+	if process.Elevated && !im.selfElevated() {
+		return fmt.Errorf("'%s' is running with administrator rights and cannot be terminated "+
+			"by an unelevated launcher. Restart atlas-tray as administrator, or close the game window.",
+			process.Installation.Name)
 	}
+
+	// An elevated process has no *exec.Cmd (it was started via ShellExecuteEx,
+	// which returns a handle rather than a Cmd), so it has no OS handle this
+	// method can signal or kill.
+	if process.Cmd == nil || process.Cmd.Process == nil {
+		return fmt.Errorf("process %s has no terminable OS handle", processID)
+	}
+
+	// Attempt graceful termination
+	if err := process.Cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		// If graceful termination fails, force kill
+		if killErr := process.Cmd.Process.Kill(); killErr != nil {
+			return fmt.Errorf("failed to terminate process: %v", killErr)
+		}
+	}
+
+	log.Printf("Terminated process %s", processID)
 
 	return nil
 }
@@ -394,17 +754,53 @@ func (im *InstallationManager) Shutdown() {
 
 	// Launched games outlive the launcher (requirement 2.5). Stop tracking them
 	// rather than terminating them.
-	runningProcesses := im.GetRunningProcesses()
-	if len(runningProcesses) > 0 {
-		log.Printf("Installation manager shutting down with %d processes still running", len(runningProcesses))
-		for id, process := range runningProcesses {
-			log.Printf("  - %s: %s (%s)", id, process.Installation.Name, process.Region)
+	//
+	// Marking the manager shut down, snapshotting the tracked processes and
+	// clearing the map all happen in one critical section, and trackProcess
+	// checks the same flag under the same lock. That is what makes the
+	// launch/shutdown interleaving impossible rather than merely unlikely: a
+	// launch either inserts before this section (and is therefore in the
+	// snapshot, so its waiter is cancelled below) or observes shutdown == true
+	// and never inserts at all (and cancels its own waiter). There is no third
+	// ordering in which an inserted process is missing from the snapshot.
+	//
+	// Everything that reads a Process field happens inside that section too:
+	// the monitor goroutine writes Status, EndTime and Error under processLock,
+	// so reading them from the snapshot after the unlock would be a data race.
+	// Only the waiters — which are immutable per process and whose Cancel is
+	// safe to call concurrently with Wait — leave the section.
+	im.processLock.Lock()
+	im.shutdown = true
+	trackedProcesses := im.processes
+	im.processes = make(map[string]*Process)
+
+	waiters := make([]processWaiter, 0, len(trackedProcesses))
+	stillRunning := make([]string, 0, len(trackedProcesses))
+	for id, process := range trackedProcesses {
+		if w := process.exitWaiter(); w != nil {
+			waiters = append(waiters, w)
+		}
+		if process.Status == ProcessStatusRunning || process.Status == ProcessStatusStarting {
+			stillRunning = append(stillRunning, fmt.Sprintf("  - %s: %s (%s)", id, process.Installation.Name, process.Region))
+		}
+	}
+	im.processLock.Unlock()
+
+	if len(stillRunning) > 0 {
+		log.Printf("Installation manager shutting down with %d processes still running", len(stillRunning))
+		for _, line := range stillRunning {
+			log.Println(line)
 		}
 	}
 
-	im.processLock.Lock()
-	im.processes = make(map[string]*Process)
-	im.processLock.Unlock()
+	// Release every in-flight wait, outside the lock: Cancel touches OS handles
+	// and must not run under processLock. A handle wait that nobody stops
+	// strands its goroutine and its OS handle for the lifetime of the game —
+	// invisible in production, where the app is exiting anyway, but a real leak
+	// in the in-process tests. Cancel does not terminate the game.
+	for _, w := range waiters {
+		w.Cancel()
+	}
 
 	im.counterLock.Lock()
 	im.instanceCounters = make(map[string]int)
@@ -725,15 +1121,31 @@ func (im *InstallationManager) categorizeStartupError(err error, executablePath 
 	suggestion := "Try running the executable directly to identify the issue"
 	retryable := true
 
+	// Numeric classification runs BEFORE the substring ladder, and must stay
+	// there. The ladder's first branch matches "permission" or "access", and a
+	// localized ERROR_ELEVATION_REQUIRED message can contain either — which
+	// would report an elevation failure as Permission Denied and prevent the
+	// fallback from ever firing.
+	switch {
+	case isElevationRequired(err):
+		errorType = LaunchErrorElevationRequired
+		suggestion = "This installation requires administrator rights"
+
+	case isElevationCancelled(err):
+		errorType = LaunchErrorElevationCancelled
+		suggestion = "Approve the User Account Control prompt to launch this installation"
+
 	// Categorize based on error message content
-	if strings.Contains(strings.ToLower(errorMsg), "permission") || strings.Contains(strings.ToLower(errorMsg), "access") {
+	case strings.Contains(strings.ToLower(errorMsg), "permission") || strings.Contains(strings.ToLower(errorMsg), "access"):
 		errorType = LaunchErrorPermissionDenied
 		suggestion = "Check file permissions or try running as administrator"
-	} else if strings.Contains(strings.ToLower(errorMsg), "not found") || strings.Contains(strings.ToLower(errorMsg), "no such file") {
+
+	case strings.Contains(strings.ToLower(errorMsg), "not found") || strings.Contains(strings.ToLower(errorMsg), "no such file"):
 		errorType = LaunchErrorExecutableNotFound
 		suggestion = "Verify the executable path is correct"
 		retryable = false
-	} else if strings.Contains(strings.ToLower(errorMsg), "directory") {
+
+	case strings.Contains(strings.ToLower(errorMsg), "directory"):
 		errorType = LaunchErrorDirectoryNotFound
 		suggestion = "Ensure the game installation directory exists"
 	}
@@ -755,9 +1167,11 @@ func (im *InstallationManager) categorizeRuntimeError(err error) *LaunchError {
 	suggestion := "Check the game's log files for more information"
 	retryable := true
 
-	// Try to extract exit code if available
-	if exitError, ok := err.(*exec.ExitError); ok {
-		exitCode := exitError.ExitCode()
+	// An elevated process exits with a DWORD from GetExitCodeProcess, not an
+	// *exec.ExitError. exitCoder covers both.
+	var coder exitCoder
+	if errors.As(err, &coder) {
+		exitCode := coder.ExitCode()
 		switch exitCode {
 		case 1:
 			suggestion = "General error occurred. Check game configuration and files"
@@ -795,8 +1209,13 @@ func (im *InstallationManager) categorizeRuntimeError(err error) *LaunchError {
 	}
 }
 
-// monitorProcessWithEarlyFailureDetection monitors a process with enhanced failure detection
-func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID string) {
+// monitorProcessWithEarlyFailureDetection monitors a process with enhanced
+// failure detection. waiter is the same waiter the caller just launched with;
+// it is passed explicitly, not re-derived solely from an im.processes lookup,
+// so a concurrent Shutdown that clears the map between the caller's insert and
+// this goroutine's own lookup cannot cause the waiter to go uncancelled (see
+// the not-found branch below).
+func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID string, waiter processWaiter) {
 	// This goroutine is not called from anywhere that can recover an unhandled
 	// panic - an uncaught panic here would take the whole process down with no
 	// visible error (the tray app has no console). Recover, log, and let the
@@ -814,15 +1233,40 @@ func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID
 	im.processLock.RUnlock()
 
 	if !exists {
+		// Shutdown can run to completion — snapshotting GetRunningProcesses,
+		// finding nothing to cancel because this launch hadn't inserted yet,
+		// then unconditionally clearing im.processes — entirely inside the
+		// window between this launch's own insert and this goroutine's lookup
+		// above. When that happens the launched game is still running and
+		// independent (requirement 2.5), but nothing will ever call Wait() on
+		// its behalf, so cancel the waiter here to release its OS handle and
+		// any parked wait goroutine (FR-20) rather than stranding them for the
+		// lifetime of the game.
+		if waiter != nil {
+			waiter.Cancel()
+		}
 		return
 	}
 
-	// Wait for the process to complete. Cmd.Wait is the only source of truth for
-	// termination: polling Cmd.ProcessState races Wait's write to it, and
-	// probing liveness with Signal(syscall.Signal(0)) is meaningless on Windows,
-	// where any signal other than Kill fails regardless of whether the process
-	// is alive - it would have marked every healthy launch as failed.
-	err := process.Cmd.Wait()
+	// Exit detection goes through the waiter so an elevated process — which has
+	// no *exec.Cmd at all — feeds the same status transitions below. Re-derived
+	// from the process found in the map (not the parameter) so tests that seed
+	// im.processes directly, without going through LaunchInstallation, keep
+	// working unchanged.
+	waiter = process.exitWaiter()
+	if waiter == nil {
+		log.Printf("Process %s has no way to observe termination; stopping monitoring", processID)
+		return
+	}
+
+	err := waiter.Wait()
+
+	// errWaitAbandoned means this application stopped watching, not that the
+	// process failed. Leave the status alone: the game is still running.
+	if errors.Is(err, errWaitAbandoned) {
+		log.Printf("Stopped monitoring process %s", processID)
+		return
+	}
 
 	im.processLock.Lock()
 	defer im.processLock.Unlock()

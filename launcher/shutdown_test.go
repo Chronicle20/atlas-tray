@@ -52,10 +52,11 @@ func TestShutdownLeavesLaunchedProcessesRunning(t *testing.T) {
 
 	manager := NewInstallationManager(testConfig)
 
-	processID, err := manager.LaunchInstallation("NA", 0)
+	launchResult, err := manager.LaunchInstallation("NA", 0)
 	if err != nil {
 		t.Fatalf("Failed to launch installation: %v", err)
 	}
+	processID := launchResult.ProcessID
 
 	processes := manager.GetAllProcesses()
 	process, exists := processes[processID]

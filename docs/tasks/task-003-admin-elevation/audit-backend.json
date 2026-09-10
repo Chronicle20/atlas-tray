@@ -1,0 +1,86 @@
+{
+  "scope": ["launcher", "app.go", "main.go", "tray", "config"],
+  "diff": "e084cda..b132be8",
+  "date": "2026-09-10",
+  "host": "linux",
+  "build": "pass",
+  "buildNotes": "GOOS=windows cross-build and vet clean. Native Linux build of the root package and ./tray is blocked on missing pkg-config (environmental, not a code defect).",
+  "testsPassed": 4,
+  "testsFailed": 0,
+  "testsBlocked": 2,
+  "overallStatus": "needs-work",
+  "packages": [
+    {
+      "name": "launcher",
+      "checks": [
+        {"id": "GO-01", "name": "Windows-only code is build-tagged", "status": "pass", "evidence": "launcher/elevate_windows.go:1; win32 imports at :11,:12,:15 only; elevation.go:5 imports portable syscall.Errno only (rationale :12-15)"},
+        {"id": "GO-02", "name": "Non-Windows stub exists", "status": "pass", "evidence": "launcher/elevate_other.go:1 //go:build !windows"},
+        {"id": "GO-03", "name": "Stub signatures match", "status": "pass", "evidence": "elevate_windows.go:303/340/353/20 vs elevate_other.go:18/25/28/14"},
+        {"id": "GO-04", "name": "Stubs return errors, not fake success", "status": "pass", "evidence": "elevate_other.go:19,:28 return ErrElevationUnsupported; :25 returns false, the conservative answer for a predicate (rationale :22-24)"},
+        {"id": "GO-05", "name": "No runtime OS check where a tag belongs", "status": "pass", "evidence": "runtime.GOOS appears only in test skips: launcher/shutdown_test.go:39-40, tray/windows_compatibility_test.go:48,429, first_run_test.go:210,224,236,294"},
+        {"id": "GO-V1", "name": "Frontend input validated before use", "status": "pass", "evidence": "manager.go:439 validateInstallationForLaunch; manager.go:447-451 parseArguments; elevate_windows.go:290"},
+        {"id": "GO-V2", "name": "Config from disk validated on load", "status": "n/a", "evidence": "load path untouched: git diff -- config/ is empty"},
+        {"id": "GO-V3", "name": "Validation accumulates errors", "status": "n/a", "evidence": "no new validators in this diff"},
+        {"id": "GO-V4", "name": "Arguments parsed, not shelled", "status": "pass", "evidence": "manager.go:324-335 exec.Command + parseArguments; elevate_windows.go:290-298 parseArguments + syscall.EscapeArg; no shell invocation anywhere"},
+        {"id": "GO-V5", "name": "Launch errors are typed", "status": "pass", "evidence": "manager.go:202-203 appended LaunchErrorType members; manager.go:1089-1096 numeric classification ahead of the substring ladder; manager.go:471 returns *LaunchError"},
+        {"id": "GO-V6", "name": "No orphaned processes", "status": "fail", "evidence": "manager.go:716 snapshot / manager.go:728-732 cancel loop / manager.go:1195-1202 not-found cancel / manager.go:1222 Wait — an insert landing between the snapshot and the map clear escapes both cancel paths"},
+        {"id": "GO-G1", "name": "Errors wrapped with %w", "status": "pass", "evidence": "elevate_windows.go:104,114,119,126,134,212,228,292,321; manager.go:449; 740 preserved via errors.Join at manager.go:412"},
+        {"id": "GO-G2", "name": "No panic reachable from a callback", "status": "fail", "evidence": "elevate_windows.go:81-163 bare goroutine with runtime.LockOSThread and no recover(), reachable from tray/tray.go:239 -> main.go:84 -> app.go:410"},
+        {"id": "GO-G4", "name": "Table-driven tests added", "status": "pass", "evidence": "elevation_test.go:22-68, :119-131 tests := []struct + t.Run; :510-716 nested t.Run suite asserting observable state (elevation set, process map, instance counters), not seam call counts alone"},
+        {"id": "GO-G5", "name": "Filesystem tests use t.TempDir()", "status": "pass", "evidence": "no new test writes a fixed path; C:\\ strings in manager_test.go:21,104,127,135,138,162-163 are never-opened path data"},
+        {"id": "GO-15", "name": "No isolation-only tests", "status": "pass", "evidence": "./launcher passes alone under -race (16.385s) and inside ./... (15.358s)"},
+        {"id": "GO-G6", "name": "gofmt clean", "status": "pass", "evidence": "gofmt -l app.go main.go tray/ launcher/ produced no output"}
+      ]
+    },
+    {
+      "name": "app.go",
+      "checks": [
+        {"id": "GO-B1", "name": "Bound methods nil-check their manager", "status": "pass", "evidence": "app.go:314-315, app.go:558-560; quitFunc nil-checked at app.go:418"},
+        {"id": "GO-B2", "name": "Getters return usable zero values", "status": "n/a", "evidence": "no new bound getter returns a map or slice"},
+        {"id": "GO-B3", "name": "No business logic in app.go", "status": "pass", "evidence": "app.go:315-327 delegate+log; app.go:399-426 os.Executable -> launcher.RunasSelf -> quitFunc, policy lives in elevate_windows.go:353"},
+        {"id": "GO-B4", "name": "Signatures are marshallable", "status": "pass", "evidence": "manager.go:165-170 LaunchResult is four JSON-tagged scalars; the only func() parameter is on the unexported setQuitFunc at app.go:36 (rationale :28-35)"},
+        {"id": "GO-B5", "name": "Bound signature changes are frontend-consistent", "status": "pass", "evidence": "frontend/src/App.tsx:5,115,158,164,175,213 match manager.go:166-169 JSON tags; RetryFailedProcess has no frontend call site"},
+        {"id": "GO-B6", "name": "Errors are user-readable", "status": "warn", "evidence": "manager.go:560-562 is good prose, but the Suggestion set at manager.go:1091,:1095 is dropped by manager.go:472"},
+        {"id": "GO-B7", "name": "OnStartup degrades rather than aborts", "status": "n/a", "evidence": "ServiceStartup at app.go:63 not modified by this diff"},
+        {"id": "GO-B8", "name": "OnShutdown is defensive", "status": "n/a", "evidence": "ServiceShutdown at app.go:121 not modified by this diff"}
+      ]
+    },
+    {
+      "name": "config",
+      "checks": [
+        {"id": "GO-C1", "name": "Schema change bumps the version constant", "status": "n/a", "evidence": "git diff --name-only e084cda..b132be8 -- config/ is empty; no on-disk shape changed"},
+        {"id": "GO-C2", "name": "Migration step added", "status": "n/a", "evidence": "config/migration.go untouched"},
+        {"id": "GO-C3", "name": "Migration is tested from a fixture", "status": "n/a", "evidence": "no migration added"},
+        {"id": "GO-C4", "name": "Load does not overwrite unparseable config", "status": "n/a", "evidence": "load path untouched"},
+        {"id": "GO-C5", "name": "Directory created before write", "status": "n/a", "evidence": "no new write path"},
+        {"id": "GO-C6", "name": "User mutations persist immediately", "status": "n/a", "evidence": "elevation set is in-memory only: manager.go:32, accessors manager.go:254,265; no reference outside launcher/"},
+        {"id": "GO-C7", "name": "Emptied region is deleted", "status": "n/a", "evidence": "no removal logic changed"},
+        {"id": "GO-C8", "name": "Region order alphabetical, installation order preserved", "status": "n/a", "evidence": "no sorting or mutation added; resolveInstallation at manager.go:288 reads by index only"},
+        {"id": "GO-C9", "name": "Index methods bounds-check", "status": "pass", "evidence": "manager.go:300-303 bounds-checks installationIndex and returns an error, no panic"}
+      ]
+    },
+    {
+      "name": "main.go / tray",
+      "checks": [
+        {"id": "GO-G3", "name": "Tray init failure is non-fatal", "status": "pass", "evidence": "main.go:91-93 logs a warning; main.go:104-108 shows the window as fallback"},
+        {"id": "GO-G2", "name": "No panic reachable from a tray callback", "status": "pass", "evidence": "tray/tray.go:240 defers recoverTrayCallback on the new menu item"}
+      ]
+    }
+  ],
+  "unverifiable": [
+    "launcher/elevate_windows.go in full — ShellExecuteExW, the runas UAC prompt, SHELLEXECUTEINFOW layout/cbSize, SEE_MASK_NOCLOSEPROCESS hProcess, WaitForMultipleObjects, SetEvent/CloseHandle ordering, token.IsElevated(), RPC_E_CHANGED_MODE handling at :96-110",
+    "launcher/elevate_windows_test.go (205 lines, //go:build windows) did not run — the only coverage for the elevatedWaiter handle lifecycle",
+    "Win32 740 from cmd.Start() and 1223 from a declined prompt are simulated with syscall.Errno literals (elevation_test.go:531,626,668), verifying orchestration but not the codes",
+    "Tray 'Restart as administrator' item rendering, click handling, and conditional hiding (tray/tray.go:238-244, main.go:80-89)",
+    "Whether RestartAsAdministrator (app.go:399) leaves a running successor before quitFunc()",
+    "Native go build/test of the root package and ./tray — blocked on missing pkg-config; both cross-compile clean for GOOS=windows"
+  ],
+  "blocking": [
+    "GO-V6 (B-1): manager.go:716,728-732,1195-1202,1222 — a launch inserting between Shutdown's snapshot and its map clear escapes both cancel paths, stranding a wait goroutine and, for an elevatedWaiter, two Windows handles",
+    "GO-G2 (B-2): elevate_windows.go:81-163 — the shellExecuteRunas goroutine has no recover() and is reachable from the tray callback; a panic there kills the tray process silently"
+  ],
+  "nonBlocking": [
+    "GO-B6 (B-3): manager.go:472 discards LaunchError.Suggestion, so the new elevation guidance at manager.go:1091,:1095 never reaches the frontend on a phase-3 failure",
+    "GO-V5 (B-4): elevate_windows.go:292 returns an untyped parse error that would be mislabelled ProcessStartFailed; currently unreachable because of the guard at manager.go:447"
+  ]
+}

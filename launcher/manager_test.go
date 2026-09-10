@@ -84,7 +84,7 @@ func TestMonitorProcessWithEarlyFailureDetectionRecoversFromPanic(t *testing.T) 
 
 	done := make(chan struct{})
 	go func() {
-		manager.monitorProcessWithEarlyFailureDetection(processID)
+		manager.monitorProcessWithEarlyFailureDetection(processID, nil)
 		close(done)
 	}()
 
@@ -608,13 +608,13 @@ func TestConcurrentLaunchScenarios(t *testing.T) {
 	t.Run("Multiple instances of same installation", func(t *testing.T) {
 		// Launch multiple instances of the same game
 		processIDs := make([]string, 3)
-		var err error
 
 		for i := 0; i < 3; i++ {
-			processIDs[i], err = manager.LaunchInstallation("NA", 0) // Game1
+			result, err := manager.LaunchInstallation("NA", 0) // Game1
 			if err != nil {
 				t.Fatalf("Failed to launch instance %d of Game1: %v", i+1, err)
 			}
+			processIDs[i] = result.ProcessID
 		}
 
 		// Verify all processes are tracked
@@ -671,9 +671,10 @@ func TestConcurrentLaunchScenarios(t *testing.T) {
 
 	t.Run("Different installations concurrently", func(t *testing.T) {
 		// Launch different games concurrently
-		processID1, err1 := manager.LaunchInstallation("NA", 0)  // Game1
-		processID2, err2 := manager.LaunchInstallation("NA", 1)  // Game2
-		processID3, err3 := manager.LaunchInstallation("KMS", 0) // Game3
+		result1, err1 := manager.LaunchInstallation("NA", 0)  // Game1
+		result2, err2 := manager.LaunchInstallation("NA", 1)  // Game2
+		result3, err3 := manager.LaunchInstallation("KMS", 0) // Game3
+		processID1, processID2, processID3 := result1.ProcessID, result2.ProcessID, result3.ProcessID
 
 		if err1 != nil {
 			t.Errorf("Failed to launch Game1: %v", err1)
@@ -739,24 +740,27 @@ func TestConcurrentLaunchScenarios(t *testing.T) {
 
 		// Launch 2 instances of Game1
 		for i := 0; i < 2; i++ {
-			processID, err := manager.LaunchInstallation("NA", 0)
+			result, err := manager.LaunchInstallation("NA", 0)
 			if err != nil {
 				t.Fatalf("Failed to launch Game1 instance %d: %v", i+1, err)
 			}
+			processID := result.ProcessID
 			processIDs = append(processIDs, processID)
 		}
 
 		// Launch 1 instance each of Game2 and Game3
-		processID2, err := manager.LaunchInstallation("NA", 1)
+		result2, err := manager.LaunchInstallation("NA", 1)
 		if err != nil {
 			t.Fatalf("Failed to launch Game2: %v", err)
 		}
+		processID2 := result2.ProcessID
 		processIDs = append(processIDs, processID2)
 
-		processID3, err := manager.LaunchInstallation("KMS", 0)
+		result3, err := manager.LaunchInstallation("KMS", 0)
 		if err != nil {
 			t.Fatalf("Failed to launch Game3: %v", err)
 		}
+		processID3 := result3.ProcessID
 		processIDs = append(processIDs, processID3)
 
 		// Verify total running processes
@@ -798,10 +802,11 @@ func TestConcurrentLaunchScenarios(t *testing.T) {
 		const numProcesses = 10
 
 		for i := 0; i < numProcesses; i++ {
-			processID, err := manager.LaunchInstallation("NA", 0) // All launch Game1
+			result, err := manager.LaunchInstallation("NA", 0) // All launch Game1
 			if err != nil {
 				t.Fatalf("Failed to launch process %d: %v", i+1, err)
 			}
+			processID := result.ProcessID
 			processIDs = append(processIDs, processID)
 		}
 
