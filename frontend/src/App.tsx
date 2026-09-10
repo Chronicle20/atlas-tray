@@ -8,6 +8,7 @@ import { RegionSection } from './components/RegionSection';
 import { AddEntryDialog } from './components/AddEntryDialog';
 import { EditEntryDialog } from './components/EditEntryDialog';
 import { DeleteEntryDialog } from './components/DeleteEntryDialog';
+import { ThemeToggle } from './components/ThemeToggle';
 import { Toaster } from "@/components/ui/toaster";
 import { useToast } from "@/hooks/use-toast";
 
@@ -293,8 +294,9 @@ function App() {
         </div>
         
         <div className="flex items-center gap-2">
-          <Button 
-            onClick={loadConfig} 
+          <ThemeToggle />
+          <Button
+            onClick={loadConfig}
             variant="outline"
             size="sm"
             disabled={loading}

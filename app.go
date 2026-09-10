@@ -212,6 +212,21 @@ func (a *App) SetMinimizeToTrayOnClose(minimize bool) error {
 	return a.settingsManager.SetMinimizeToTrayOnClose(minimize)
 }
 
+// SetTheme persists the user's theme preference. Accepts "light", "dark", or
+// "system"; any other value is rejected by the settings manager.
+//
+// Returns nil when settingsManager is nil, matching UpdateWindowState,
+// SetMinimizeToTrayOnClose and SetConfigPath. NewApp always constructs one, so
+// that branch is unreachable outside a test.
+func (a *App) SetTheme(theme string) error {
+	if a.settingsManager == nil {
+		return nil
+	}
+
+	log.Printf("Setting theme: %s", theme)
+	return a.settingsManager.SetTheme(theme)
+}
+
 // SetConfigPath updates the configuration file path
 func (a *App) SetConfigPath(path string) error {
 	if a.settingsManager == nil || a.configManager == nil {

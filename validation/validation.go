@@ -446,6 +446,9 @@ func (sv *SettingsValidator) ValidateSettings(settings config.Settings) *Validat
 	// Validate window settings
 	sv.validateWindowSettings(settings.Window, result)
 
+	// Validate theme preference
+	sv.validateTheme(settings.Theme, result)
+
 	return result
 }
 
@@ -479,6 +482,16 @@ func (sv *SettingsValidator) validateConfigPath(configPath string, result *Valid
 	if len(configPath) > 260 {
 		result.AddError("configPath", configPath, "Configuration path exceeds Windows MAX_PATH limit (260 characters)", "CONFIG_PATH_TOO_LONG")
 		return
+	}
+}
+
+// validateTheme validates the theme preference against the single accepted-value
+// list in the config package. Unlike SettingsManager.Load's coercion, this
+// rejects: a validator's job is to tell the caller the value is wrong, not to
+// quietly repair it.
+func (sv *SettingsValidator) validateTheme(theme string, result *ValidationResult) {
+	if !config.IsValidTheme(theme) {
+		result.AddError("theme", theme, "Theme must be one of: light, dark, system", "INVALID_THEME")
 	}
 }
 

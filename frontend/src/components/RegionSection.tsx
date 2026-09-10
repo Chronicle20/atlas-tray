@@ -92,7 +92,7 @@ export function RegionSection({
       <div className="flex items-center justify-between p-4">
         <button
           onClick={toggleExpanded}
-          className="flex items-center gap-3 text-left hover:bg-accent/50 transition-colors rounded-lg p-2 -ml-2"
+          className="flex items-center gap-3 text-left cursor-pointer hover:bg-accent/50 transition-colors rounded-lg p-2 -ml-2"
           aria-expanded={isExpanded}
           aria-label={`Toggle ${region} region`}
         >
@@ -111,7 +111,7 @@ export function RegionSection({
         <div className="flex items-center gap-2">
           <button
             onClick={handleOpenRenameDialog}
-            className="p-1 hover:bg-accent rounded transition-colors opacity-0 group-hover:opacity-100"
+            className="p-1 cursor-pointer hover:bg-accent rounded transition-colors opacity-0 group-hover:opacity-100"
             title="Rename region"
           >
             <Edit3 className="w-4 h-4 text-muted-foreground" />

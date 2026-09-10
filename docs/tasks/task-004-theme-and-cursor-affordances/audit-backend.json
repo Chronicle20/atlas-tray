@@ -1,0 +1,94 @@
+{
+  "scope": ["main", "config", "validation"],
+  "date": "2026-09-10",
+  "host": "linux",
+  "build": "pass",
+  "buildNotes": "GOOS=windows go build ./... clean and GOOS=windows go vet -tags=dev ./... clean. Native go build ./... is blocked: pkg-config absent, failing inside wails3 internal/operatingsystem and internal/assetserver/webview. Recorded as blocked for the root main package, not failed.",
+  "testsPassed": 4,
+  "testsFailed": 0,
+  "testNotes": "go test -tags=dev -race -p 1 ./config/ ./validation/ ./launcher/ ./icons/ -count=1 -> all ok. Default -p produced a TestConfigManagerConcurrentAccess failure traced to (a) a concurrent host process deleting $TMPDIR mid-run and (b) the tracked pre-existing flake; neither attributable to this branch. Root main package tests run via a sanctioned scratch copy: TestOSPrefersDarkThemeStub and TestResolveThemeForStartup PASS, and three mutations of the scratch copy each produced a failure, proving discrimination. app_test.go's three new tests were type-checked under GOOS=windows only, never executed.",
+  "overallStatus": "pass",
+  "packages": [
+    {
+      "name": "main",
+      "checks": [
+        {"id": "GO-01", "name": "Windows-only code is build-tagged", "status": "pass", "evidence": "theme_windows.go:1 //go:build windows; sole win32 import golang.org/x/sys/windows/registry at theme_windows.go:5"},
+        {"id": "GO-02", "name": "Non-Windows stub exists", "status": "pass", "evidence": "theme_other.go:1 //go:build !windows, package main at theme_other.go:3, mirroring console_windows.go:1 / console_other.go:1"},
+        {"id": "GO-03", "name": "Stub signatures match", "status": "pass", "evidence": "theme_windows.go:22 and theme_other.go:8 both: func osPrefersDarkTheme() (dark bool, known bool)"},
+        {"id": "GO-04", "name": "Stubs return errors, not fake success", "status": "pass", "evidence": "theme_other.go:9 returns false,false — known=false is the unknown signal (no error in the signature); sole caller honours it at main.go:180; mutation MUT1 confirmed the test fails if known is ignored"},
+        {"id": "GO-05", "name": "No runtime OS check where a tag belongs", "status": "pass", "evidence": "runtime.GOOS appears only at theme_test.go:17 and theme_test.go:49, scoping assertions; osPrefersDarkTheme() is called unconditionally at theme_test.go:15. No production file added a GOOS check."},
+        {"id": "GO-B1", "name": "Bound methods nil-check their manager", "status": "pass", "evidence": "app.go:222-223 guards a.settingsManager == nil before app.go:227"},
+        {"id": "GO-B2", "name": "Getters return usable zero values", "status": "n/a", "evidence": "No new bound getter; pre-existing GetSettings returns DefaultSettings() at app.go:152-154, which now carries Theme: ThemeLight (config/models.go:115)"},
+        {"id": "GO-B3", "name": "No business logic in app.go", "status": "pass", "evidence": "app.go:221-228 is nil-check + log + delegate; accepted-value check lives at config/settings.go:203-205"},
+        {"id": "GO-B4", "name": "Signatures are marshallable", "status": "pass", "evidence": "app.go:221 func (a *App) SetTheme(theme string) error"},
+        {"id": "GO-B5", "name": "Bound signature changes are frontend-consistent", "status": "pass", "evidence": "frontend/src/hooks/use-theme.ts:3 imports GetSettings, SetTheme; use-theme.ts:162 calls await SetTheme(next)"},
+        {"id": "GO-B6", "name": "Errors are user-readable", "status": "pass", "evidence": "config/settings.go:204: invalid theme %q: must be light, dark, or system"},
+        {"id": "GO-B7", "name": "ServiceStartup degrades rather than aborts", "status": "pass", "evidence": "app.go:63-68 unchanged; main.go:75 GetTheme cannot fail (config/settings.go:190-195) and is safe after a failed Load because NewSettingsManager seeds DefaultSettings at config/settings.go:24"},
+        {"id": "GO-B8", "name": "ServiceShutdown is defensive", "status": "pass", "evidence": "app.go:120,129 nil-check each manager; SetTheme persists immediately at config/settings.go:211 rather than deferring to shutdown"},
+        {"id": "GO-G1", "name": "Errors wrapped with %w", "status": "pass", "evidence": "app.go:227 is a direct pass-through, not a re-wrap; theme_windows.go:28-36 intentionally converts registry errors into known=false"},
+        {"id": "GO-G2", "name": "No panic reachable from a callback", "status": "pass", "evidence": "No goroutine or callback added; main.go:74-77 runs on the main goroutine pre-window; theme_windows.go:31 defer key.Close() is guarded by the early return at theme_windows.go:28-30"},
+        {"id": "GO-G3", "name": "Tray init failure is non-fatal", "status": "pass", "evidence": "main.go:98 logs the warning; main.go:109-115 shows the window as fallback (untouched by this branch)"},
+        {"id": "GO-G4", "name": "Table-driven tests added", "status": "warn", "evidence": "theme_test.go:14-29 and theme_test.go:35-55 are sequential if-assertions rather than a tests := []struct{...} + t.Run table (testing-guide.md names table-driven as the default)"},
+        {"id": "GO-G5", "name": "Filesystem tests use t.TempDir()", "status": "warn", "evidence": "app_test.go:94,121 use os.MkdirTemp + defer os.RemoveAll instead of t.TempDir(); isolation criterion still met (APPDATA redirected at app_test.go:102,129). Minor: app_test.go:101 restores an originally-unset APPDATA as empty string."},
+        {"id": "GO-15", "name": "No isolation-only tests", "status": "pass", "evidence": "New main-package tests pass in the scratch module; no new test appeared in the residual parallel failure set of the four-package run"},
+        {"id": "GO-G6", "name": "gofmt clean", "status": "pass", "evidence": "gofmt -l . and CI's gofmt -s -l . | grep -v frontend | grep -v vendor both produce no output"},
+        {"id": "GO-DEF", "name": "Characteristic defect class: swallowed error as a plausible zero value", "status": "pass", "evidence": "theme_windows.go:28-30 (OpenKey failure) and theme_windows.go:34-36 (GetIntegerValue failure, incl. wrong REG type) both return known=false, not a silent dark=false; theme_windows.go:38 returns value==0,true only on a successful typed read; main.go:180 requires known && dark"}
+      ]
+    },
+    {
+      "name": "config",
+      "checks": [
+        {"id": "GO-C1", "name": "Schema change bumps the version constant", "status": "warn", "evidence": "Settings.Theme with json tag \"theme\" added at config/models.go:99 while CurrentSettingsVersion stays 1 at config/models.go:11. Documented owner decision (docs/tasks/task-004-theme-and-cursor-affordances/prd.md:261-269, plan.md:16, context.md:69-70); additive field, and a bump would make older builds reject the file via the unsupported-future-version path (config/migration_test.go:386)."},
+        {"id": "GO-C2", "name": "Migration step added", "status": "n/a", "evidence": "No version bump, so no version pair to migrate. Compensated by the unconditional coercion at config/settings.go:72, placed after the migration result is assigned (config/settings.go:56) and before the first-run save (config/settings.go:75-77)."},
+        {"id": "GO-C3", "name": "Migration is tested from a fixture", "status": "pass", "evidence": "config/settings_test.go:270-276 writes a versioned settings.json with no theme key and asserts ThemeLight at :286-288; config/settings_test.go:308-313 writes \"theme\":\"blue\" and asserts ThemeLight at :324-326. Both also assert Load() returns no error (:281, :319), the discriminating half."},
+        {"id": "GO-C4", "name": "Load does not overwrite unparseable config", "status": "pass", "evidence": "config/settings.go:72 mutates in memory only; Load returns at config/settings.go:79 without saving when the file already exists (config/settings.go:75-77 saves only on !settingsFileExists, computed at config/settings.go:43-44). No new empty-save path."},
+        {"id": "GO-C5", "name": "Directory created before write", "status": "pass", "evidence": "config/settings.go:39 in Load and config/settings.go:102 in saveLocked, which SetTheme reaches via config/settings.go:211"},
+        {"id": "GO-C6", "name": "User mutations persist immediately", "status": "pass", "evidence": "config/settings.go:211 return sm.saveLocked(); proven by config/settings_test.go:345-357, which reloads through a fresh SettingsManager"},
+        {"id": "GO-C7", "name": "Emptied region is deleted", "status": "n/a", "evidence": "No region or installation logic touched on this branch"},
+        {"id": "GO-C8", "name": "Region order alphabetical, installation order preserved", "status": "n/a", "evidence": "No Config map mutation added; change is confined to Settings"},
+        {"id": "GO-C9", "name": "Index methods bounds-check", "status": "n/a", "evidence": "No index-taking method added"},
+        {"id": "GO-V2", "name": "Config from disk validated on load", "status": "pass", "evidence": "config/settings.go:72 routes every disk value through NormalizeTheme (config/models.go:44-49) -> IsValidTheme (config/models.go:27-34); \"\", \"blue\", \"LIGHT\", \" light\" all coerce, asserted at config/models_test.go:398-414"},
+        {"id": "GO-CS4", "name": "Accepted values exist in exactly one place", "status": "pass", "evidence": "Repo-wide grep for the literals finds them as values only at config/models.go:20-22; all other hits are doc comments (app.go:215-216, main.go:173, config/settings.go:70,189, theme_other.go:6) or test expectation tables (config/models_test.go:400-402,423-425)"},
+        {"id": "GO-CS4b", "name": "config never imports validation", "status": "pass", "evidence": "grep -rn \"atlas-tray/validation\" config/ returns nothing; the dependency runs the other way at validation/validation.go:493, as documented at config/models.go:14-18"},
+        {"id": "GO-G1", "name": "Errors wrapped with %w", "status": "pass", "evidence": "config/settings.go:204 is an originating error, not a wrap; pre-existing wraps at config/settings.go:98,103,109 unchanged"},
+        {"id": "GO-G4", "name": "Table-driven tests added", "status": "warn", "evidence": "config/models_test.go:416-437 (TestNormalizeTheme) is a proper table + t.Run; config/models_test.go:395-414 (TestIsValidTheme) is a table without t.Run; config/settings_test.go:256,295,329,360 are four functions each repeating ~15 lines of setup rather than one table"},
+        {"id": "GO-G5", "name": "Filesystem tests use t.TempDir()", "status": "warn", "evidence": "config/settings_test.go:257,296,330,361 use os.MkdirTemp rather than t.TempDir(); isolation criterion still met — APPDATA redirected at config/settings_test.go:265,304,338,369, no fixed paths, no real %APPDATA% write"},
+        {"id": "GO-G6", "name": "gofmt clean", "status": "pass", "evidence": "gofmt -l . -> no output"}
+      ]
+    },
+    {
+      "name": "validation",
+      "checks": [
+        {"id": "GO-V1", "name": "Frontend input validated before use", "status": "pass", "evidence": "app.go:227 -> config/settings.go:203-205 rejects before taking the write lock, so a bad value never reaches saveLocked at config/settings.go:211; asserted at config/settings_test.go:379-381 and :386-388"},
+        {"id": "GO-V3", "name": "Validation accumulates errors", "status": "pass", "evidence": "validation/validation.go:492-496 calls result.AddError and returns; invoked at validation/validation.go:450 after validateConfigPath (:444) and validateWindowSettings (:447), all accumulating into the ValidationResult returned at :452"},
+        {"id": "GO-V4", "name": "Arguments parsed, not shelled", "status": "n/a", "evidence": "No exec.Command or launch path touched on this branch"},
+        {"id": "GO-V5", "name": "Launch errors are typed", "status": "n/a", "evidence": "No launch failure path touched"},
+        {"id": "GO-V6", "name": "No orphaned processes", "status": "n/a", "evidence": "No process tracking touched"},
+        {"id": "GO-B6", "name": "Errors are user-readable", "status": "pass", "evidence": "validation/validation.go:494: \"Theme must be one of: light, dark, system\" with code INVALID_THEME"},
+        {"id": "GO-G4", "name": "Table-driven tests added", "status": "warn", "evidence": "validation/validation_test.go:728-767 iterates two []string slices rather than a struct table with t.Run; coverage is bidirectional (accepted values must not error; \"\", \"blue\", \"LIGHT\" must)"},
+        {"id": "GO-G5", "name": "Filesystem tests use t.TempDir()", "status": "warn", "evidence": "validation/validation_test.go:729 uses os.MkdirTemp; nothing is written — the temp dir only supplies a path string"},
+        {"id": "GO-G6", "name": "gofmt clean", "status": "pass", "evidence": "gofmt -l . -> no output"}
+      ]
+    },
+    {
+      "name": "go.mod",
+      "checks": [
+        {"id": "GO-MOD", "name": "Direct dependency promotion is tidy-stable", "status": "pass", "evidence": "golang.org/x/sys v0.31.0 promoted to the direct require block, matching the new import at theme_windows.go:5; go mod tidy leaves go.mod and go.sum byte-identical (CI runs go mod tidy && go mod verify at .github/workflows/pr-build.yml:57)"}
+      ]
+    }
+  ],
+  "unverifiable": [
+    "theme_windows.go:22-39 registry read — never executed. That HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\\AppsUseLightTheme exists, is REG_DWORD, and uses 0=dark/1=light is asserted only by the comment at theme_windows.go:10-11. A reversed polarity (value==0 vs value==1) would pass every test that exists on every platform, because theme_test.go:17-20 deliberately asserts nothing on Windows. Highest-value manual Windows check.",
+    "The known==true branch of resolveThemeForStartup (main.go:180-182) is unreachable on Linux — the stub always reports unknown — so the dark-preference startup path has never been exercised anywhere.",
+    "Native window background: main.go:90 BackgroundColour and the RGB choice at main.go:76 (10,10,11). Whether it matches the --background token and suppresses the white flash before WebView2 paints requires launching on Windows in both themes.",
+    "app_test.go:93, :120, :155 — the three new bound-method tests did not compile-and-run natively (root package needs pkg-config); they were type-checked under GOOS=windows go vet only."
+  ],
+  "blocking": [],
+  "nonBlocking": [
+    "GO-C1: settings.json gained a theme key (config/models.go:99) without bumping CurrentSettingsVersion (config/models.go:11). Documented owner decision (prd.md:261-269), defensible (additive; a bump would make older builds reject the file), compensated by the load-time coercion at config/settings.go:72 with fixture tests at config/settings_test.go:270,308.",
+    "GO-B1 shape: app.go:222-223 returns nil when settingsManager is nil, reporting success for a write that never happened. Matches the existing convention at app.go:187-188, :197-198, :207-208 and is documented at app.go:215-220; worth revisiting repo-wide rather than on this branch.",
+    "Dead validator path: validateTheme (validation/validation.go:492) is reachable in production only through the bound App.ValidateSettings (app.go:574-577), which has no frontend call site; startup uses config's own SettingsManager.ValidateSettings (app.go:71 -> config/settings.go:223-260), which does not check theme. It also silently changed the bound method's output for any config.Settings literal lacking Theme — the pre-existing valid-case fixture had to be amended at validation/validation_test.go:497.",
+    "GO-G4: config/models_test.go:395 (table without t.Run), validation/validation_test.go:728 (slice loops), theme_test.go:14,35 (sequential ifs), and the four near-duplicate functions at config/settings_test.go:256,295,329,360 depart from the table-driven default.",
+    "GO-G5: new filesystem tests use os.MkdirTemp + defer os.RemoveAll rather than t.TempDir() (config/settings_test.go:257,296,330,361; app_test.go:94,121; validation/validation_test.go:729). Isolation is still achieved. Minor: defer os.Setenv(\"APPDATA\", original) restores an originally-unset APPDATA as empty string (config/settings_test.go:265, app_test.go:101)."
+  ]
+}
