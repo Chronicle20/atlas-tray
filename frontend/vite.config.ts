@@ -17,7 +17,9 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     // Production optimizations
-    minify: mode === 'production' ? 'esbuild' : false,
+    // Vite 8 no longer ships esbuild; selecting it here fails the build with
+    // "Cannot find package 'esbuild'". oxc is the bundled default minifier.
+    minify: mode === 'production' ? 'oxc' : false,
     sourcemap: mode !== 'production',
     rollupOptions: {
       output: {
