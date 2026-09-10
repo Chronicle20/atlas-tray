@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -47,16 +48,31 @@ type IconExtractor struct {
 	// direct call so that the platform-neutral logic above it — precedence,
 	// scaling, caching — is testable on a machine that has no win32.
 	extract func(string) (image.Image, error)
+
+	// createCacheFile is the cache-write seam, defaulting to os.Create. It is a
+	// field so that a test can reach the close-failure branch of
+	// saveIconToCache: a write that only fails when the file is closed (a full
+	// disk, a quota, a writeback error surfaced at close) cannot be provoked
+	// portably from a temp directory, and that branch decides whether the
+	// previously cached entry is pruned.
+	createCacheFile func(string) (io.WriteCloser, error)
 }
 
 // NewIconExtractor creates a new icon extractor with the specified cache directory
 func NewIconExtractor(cacheDir string) *IconExtractor {
 	customIconsDir := filepath.Join(filepath.Dir(cacheDir), "custom-icons")
 	return &IconExtractor{
-		cacheDir:       cacheDir,
-		customIconsDir: customIconsDir,
-		extract:        extractIconImage,
+		cacheDir:        cacheDir,
+		customIconsDir:  customIconsDir,
+		extract:         extractIconImage,
+		createCacheFile: createCacheFileOnDisk,
 	}
+}
+
+// createCacheFileOnDisk is the production implementation of the cache-write
+// seam.
+func createCacheFileOnDisk(path string) (io.WriteCloser, error) {
+	return os.Create(path)
 }
 
 // GetIcon returns the 32x32 icon for an installation.
@@ -256,27 +272,53 @@ func (e *IconExtractor) loadCachedIcon(cachePath string) (image.Image, error) {
 	return png.Decode(file)
 }
 
-// saveIconToCache writes the icon and then removes every other entry for the
-// same executable, bounding a given executable to one cache file.
+// saveIconToCache writes the icon to cachePath. It reports every way the write
+// can fail, including one that only surfaces at Close: a deferred Close discards
+// its error, so a flush that hit a full disk or a quota would be reported as a
+// successful write and the caller would then prune the other entries for this
+// executable in favour of a truncated file.
+//
+// The truncated file itself is deliberately left where it is. It cannot be
+// mistaken for a working icon — a PNG cut short of its IEND chunk fails to
+// decode, so the cache-read path treats it as a miss and re-extracts — and
+// removing it would need a second write to the same failing directory.
 func (e *IconExtractor) saveIconToCache(icon image.Image, cachePath string) error {
+	create := e.createCacheFile
+	if create == nil {
+		// A zero-value IconExtractor is not a supported construction, but a
+		// nil dereference here would panic out of a tray callback and take the
+		// process with it. Degrade to the production seam instead.
+		create = createCacheFileOnDisk
+	}
+
 	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
 		return fmt.Errorf("failed to create cache directory: %w", err)
 	}
 
-	file, err := os.Create(cachePath)
+	file, err := create(cachePath)
 	if err != nil {
 		return fmt.Errorf("failed to create cache file: %w", err)
 	}
-	defer file.Close()
 
 	if err := png.Encode(file, icon); err != nil {
+		// The encode error is the diagnosis; a close error on an already
+		// failed write adds nothing, but the handle must still be released.
+		if closeErr := file.Close(); closeErr != nil {
+			log.Printf("icons: failed to close cache file %q after a failed write: %v", cachePath, closeErr)
+		}
 		return fmt.Errorf("failed to encode icon as PNG: %w", err)
+	}
+
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("failed to close cache file: %w", err)
 	}
 
 	return nil
 }
 
-// pruneStaleCacheEntries removes entries for absPath other than keepPath.
+// pruneStaleCacheEntries removes entries for absPath other than keepPath. It is
+// reached only after saveIconToCache has reported a complete write, so a failed
+// write cannot discard an entry that is still good in favour of a partial one.
 func (e *IconExtractor) pruneStaleCacheEntries(absPath, keepPath string) {
 	matches, err := filepath.Glob(filepath.Join(e.cacheDir, cacheGlob(absPath)))
 	if err != nil {

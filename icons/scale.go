@@ -10,15 +10,19 @@ import (
 // axis. A square source therefore fills the target exactly; a non-square source
 // is letterboxed rather than stretched.
 //
-// Interpolation runs on premultiplied alpha. color.Color.RGBA() returns
-// alpha-premultiplied components and image.RGBA stores premultiplied
-// components, so no conversion is needed at either end. Interpolating straight
-// (non-premultiplied) components would blend the colour of fully transparent
-// pixels into their neighbours, producing a dark halo around icons whose
-// transparent pixels are black — the same visual symptom as a broken AND mask,
-// from a different cause. Callers passing premultiplied-alpha win32 icon data
-// (as extracted directly from GetDIBits/DrawIconEx output) can therefore feed
-// it straight through without un-premultiplying first.
+// Input contract: src must carry premultiplied alpha. Interpolation runs on
+// premultiplied components — color.Color.RGBA() returns them premultiplied and
+// image.RGBA stores them premultiplied, so a conforming source needs no
+// conversion at either end. Feeding straight (non-premultiplied) components
+// through would blend the colour of fully transparent pixels into their
+// neighbours, producing a dark halo around icons whose transparent pixels are
+// black — the same visual symptom as a broken AND mask, from a different cause.
+//
+// The win32 extraction path satisfies the contract before it calls here: a
+// 32-bpp icon colour bitmap holds straight alpha, so extractIconImage
+// premultiplies every component as it converts (see premultiply in
+// extractor_windows.go), and its AND-mask path produces only alpha 0 or 255,
+// for which that conversion is exactly zero or the identity.
 func ScaleToFit(src image.Image, size int) *image.RGBA {
 	dst := image.NewRGBA(image.Rect(0, 0, size, size))
 

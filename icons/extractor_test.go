@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -686,5 +687,155 @@ func TestExtractFromExecutable_WrongSizedCacheEntryIsAMiss(t *testing.T) {
 	}
 	if b := result.Icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
 		t.Errorf("icon is %dx%d, want 32x32", b.Dx(), b.Dy())
+	}
+}
+
+// cachePathFor mirrors the cache-name derivation for an executable that exists
+// on disk, so a test can plant an entry exactly where the lookup will look.
+func cachePathFor(t *testing.T, cacheDir, exePath string) (absPath, cachePath string) {
+	t.Helper()
+	info, err := os.Stat(exePath)
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	absPath, err = filepath.Abs(filepath.Clean(exePath))
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+	return absPath, filepath.Join(cacheDir, cacheFileName(absPath, info))
+}
+
+// closeFailingFile writes through to a real file but reports a failure at
+// Close, which is how a full disk, a quota, or a writeback error reaches a
+// process that never checked Close's error.
+type closeFailingFile struct {
+	*os.File
+	closed *bool
+}
+
+func (f closeFailingFile) Close() error {
+	*f.closed = true
+	_ = f.File.Close()
+	return errors.New("simulated close failure: no space left on device")
+}
+
+// TestExtractFromExecutable_CacheCloseFailureKeepsPreviousEntry covers the
+// close-failure branch of the cache write. Close is where a buffered flush
+// failure is reported, so discarding its error reports a truncated write as a
+// successful one — and the caller then prunes the executable's other cache
+// entries in favour of that truncated file.
+func TestExtractFromExecutable_CacheCloseFailureKeepsPreviousEntry(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache")
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	absPath, cachePath := cachePathFor(t, cacheDir, exePath)
+
+	// A cache entry from an earlier mtime/size of the same executable. It is
+	// what the prune step deletes, so it is how a test observes whether the
+	// failed write was treated as a success.
+	previousPath := filepath.Join(cacheDir, fmt.Sprintf("icon_%s_1_1.png", cacheKey(absPath)))
+	writePNG(t, previousPath, solidRGBA(32, 32, color.RGBA{R: 10, G: 20, B: 30, A: 255}))
+
+	extractor := NewIconExtractor(cacheDir)
+	extract, calls := countingExtract(solidRGBA(48, 48, color.RGBA{R: 200, G: 100, B: 50, A: 255}), nil)
+	extractor.extract = extract
+	closed := false
+	extractor.createCacheFile = func(path string) (io.WriteCloser, error) {
+		f, err := os.Create(path)
+		if err != nil {
+			return nil, err
+		}
+		return closeFailingFile{File: f, closed: &closed}, nil
+	}
+
+	result, err := extractor.GetIcon(exePath, "")
+	if err != nil {
+		t.Fatalf("GetIcon: %v (a cache write failure must not fail the extraction)", err)
+	}
+	if *calls != 1 {
+		t.Errorf("extract called %d times, want 1", *calls)
+	}
+	if b := result.Icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("icon is %dx%d, want 32x32", b.Dx(), b.Dy())
+	}
+	if !closed {
+		t.Error("cache file was never closed")
+	}
+	if _, statErr := os.Stat(previousPath); statErr != nil {
+		t.Errorf("previous cache entry %q was pruned after a failed write: %v", previousPath, statErr)
+	}
+	if _, statErr := os.Stat(cachePath); statErr != nil {
+		t.Errorf("Stat on the attempted cache entry: %v", statErr)
+	}
+}
+
+// TestExtractFromExecutable_CorruptCacheEntryIsAMiss covers the cache-read
+// error branch: an entry that exists but cannot be decoded — truncated by an
+// interrupted write, or clobbered by something else sharing the directory — is
+// a miss that re-extracts, never a substitute image handed back as an icon.
+func TestExtractFromExecutable_CorruptCacheEntryIsAMiss(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache")
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	_, cachePath := cachePathFor(t, cacheDir, exePath)
+
+	// A PNG cut short of its IEND chunk: a plausible file with a valid header
+	// that png.Decode refuses.
+	var valid bytes.Buffer
+	if err := png.Encode(&valid, solidRGBA(32, 32, color.RGBA{R: 9, G: 9, B: 9, A: 255})); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	truncated := valid.Bytes()[:valid.Len()/2]
+	if err := os.WriteFile(cachePath, truncated, 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	extractor := NewIconExtractor(cacheDir)
+	extract, calls := countingExtract(solidRGBA(48, 48, color.RGBA{R: 200, G: 100, B: 50, A: 255}), nil)
+	extractor.extract = extract
+
+	result, err := extractor.GetIcon(exePath, "")
+	if err != nil {
+		t.Fatalf("GetIcon: %v", err)
+	}
+	if *calls != 1 {
+		t.Errorf("extract called %d times, want 1 (a corrupt cache entry must be treated as a miss)", *calls)
+	}
+	if b := result.Icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("icon is %dx%d, want 32x32", b.Dx(), b.Dy())
+	}
+
+	// The corrupt entry must have been replaced, not left to force a fresh
+	// extraction on every subsequent call.
+	rewritten, err := extractor.loadCachedIcon(cachePath)
+	if err != nil {
+		t.Fatalf("cache entry is still undecodable after re-extraction: %v", err)
+	}
+	if b := rewritten.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("rewritten cache entry is %dx%d, want 32x32", b.Dx(), b.Dy())
+	}
+}
+
+// TestSaveIconToCache_NilSeamFallsBackToDisk covers the guard on the
+// cache-write seam. A zero-value IconExtractor is not a supported
+// construction, but this path runs under a tray callback, where a nil
+// dereference would kill the process with no visible error.
+func TestSaveIconToCache_NilSeamFallsBackToDisk(t *testing.T) {
+	cacheDir := filepath.Join(t.TempDir(), "cache")
+	extractor := &IconExtractor{cacheDir: cacheDir}
+	cachePath := filepath.Join(cacheDir, "icon_deadbeef_1_1.png")
+
+	if err := extractor.saveIconToCache(solidRGBA(32, 32, color.RGBA{R: 1, A: 255}), cachePath); err != nil {
+		t.Fatalf("saveIconToCache with a nil seam: %v", err)
+	}
+	if _, err := extractor.loadCachedIcon(cachePath); err != nil {
+		t.Fatalf("cache entry did not decode: %v", err)
 	}
 }
