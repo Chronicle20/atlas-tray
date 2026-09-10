@@ -5,7 +5,21 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+  // cursor-pointer because Chromium does not supply one for <button>.
+  //
+  // disabled:pointer-events-none is deliberately absent: it and
+  // disabled:cursor-not-allowed are mutually exclusive, since an element with
+  // no pointer events cannot show a cursor at all. React's disabled attribute
+  // already blocks the click on a native <button>, so nothing is lost - but a
+  // Button rendered with asChild over a non-<button> child gets no such
+  // protection. Do not introduce a disabled asChild Button without revisiting
+  // this.
+  //
+  // Two knowingly accepted consequences: hover styles and title tooltips now
+  // apply to disabled buttons. At opacity-50 the hover shift is barely
+  // perceptible, and the only titled disable-able button is InstallationItem's
+  // Launch, where "Launch" appearing next to "Launching..." is harmless.
+  "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
