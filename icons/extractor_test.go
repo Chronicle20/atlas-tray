@@ -2,306 +2,352 @@ package icons
 
 import (
 	"bytes"
+	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
+// countingExtract returns an extract stub that records how many times it was
+// called. A bare "returns an error" assertion is not discriminating for the
+// precedence rules — the old silent-fallthrough code also returned an error
+// when extraction failed. Counting calls is what distinguishes "did not fall
+// through" from "fell through and failed anyway".
+func countingExtract(img image.Image, err error) (func(string) (image.Image, error), *int) {
+	calls := 0
+	return func(string) (image.Image, error) {
+		calls++
+		return img, err
+	}, &calls
+}
+
+// writePNG encodes img to path, creating parent directories.
+func writePNG(t *testing.T, path string, img image.Image) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+}
+
+// writeExecutable creates a stand-in file for an executable. Nothing above the
+// platform seam parses it; only its existence, mtime, and size matter.
+func writeExecutable(t *testing.T, path string, contents string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o755); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+}
+
 func TestNewIconExtractor(t *testing.T) {
-	cacheDir := filepath.Join(os.TempDir(), "test-icon-cache")
+	cacheDir := filepath.Join(t.TempDir(), "icon-cache")
+
 	extractor := NewIconExtractor(cacheDir)
 
 	if extractor == nil {
 		t.Fatal("NewIconExtractor returned nil")
 	}
-
 	if extractor.cacheDir != cacheDir {
-		t.Errorf("Expected cache dir %s, got %s", cacheDir, extractor.cacheDir)
+		t.Errorf("cacheDir = %s, want %s", extractor.cacheDir, cacheDir)
+	}
+	if extractor.extract == nil {
+		t.Error("extract is nil; NewIconExtractor must wire the platform seam")
 	}
 }
 
-func TestGetIcon_CustomIcon(t *testing.T) {
-	// Create a temporary cache directory
-	cacheDir := filepath.Join(os.TempDir(), "test-icon-cache-custom")
-	defer os.RemoveAll(cacheDir)
+func TestGetIcon_CustomIconWins(t *testing.T) {
+	dir := t.TempDir()
+	customPath := filepath.Join(dir, "custom.png")
+	writePNG(t, customPath, solidRGBA(64, 64, color.RGBA{R: 1, G: 2, B: 3, A: 255}))
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
 
-	extractor := NewIconExtractor(cacheDir)
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, calls := countingExtract(solidRGBA(32, 32, color.RGBA{A: 255}), nil)
+	extractor.extract = extract
 
-	// Test with non-existent executable and no custom icon
-	result, err := extractor.GetIcon("/non/existent/path.exe", "")
+	result, err := extractor.GetIcon(exePath, customPath)
 	if err != nil {
-		t.Errorf("Expected no error for placeholder icon, got: %v", err)
+		t.Fatalf("GetIcon: %v", err)
 	}
-
-	if result == nil {
-		t.Fatal("Expected result, got nil")
+	if *calls != 0 {
+		t.Errorf("extract called %d times; a configured custom icon must not touch the executable", *calls)
 	}
-
-	if result.Icon == nil {
-		t.Error("Expected icon image, got nil")
+	if result.CustomIcon != customPath {
+		t.Errorf("CustomIcon = %q, want %q", result.CustomIcon, customPath)
 	}
-
+	if b := result.Icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("icon is %dx%d, want 32x32", b.Dx(), b.Dy())
+	}
 	if result.Size != IconSize32x32 {
-		t.Errorf("Expected size %v, got %v", IconSize32x32, result.Size)
+		t.Errorf("Size = %v, want %v", result.Size, IconSize32x32)
 	}
 }
 
-func TestGetIconPath(t *testing.T) {
-	// Create a temporary cache directory
-	cacheDir := filepath.Join(os.TempDir(), "test-icon-cache-path")
-	defer os.RemoveAll(cacheDir)
+func TestGetIcon_UnreadableCustomIconErrorsAndDoesNotExtract(t *testing.T) {
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+	missingCustom := filepath.Join(dir, "nope.png")
 
-	extractor := NewIconExtractor(cacheDir)
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, calls := countingExtract(solidRGBA(32, 32, color.RGBA{A: 255}), nil)
+	extractor.extract = extract
 
-	// Test getting icon path for a non-existent executable
-	path, err := extractor.GetIconPath("/non/existent/path.exe", "")
+	_, err := extractor.GetIcon(exePath, missingCustom)
+	if err == nil {
+		t.Fatal("GetIcon succeeded; a configured-but-unreadable custom icon must be an error")
+	}
+	if !strings.Contains(err.Error(), missingCustom) {
+		t.Errorf("error %q does not name the custom icon path %q", err, missingCustom)
+	}
+	if *calls != 0 {
+		t.Errorf("extract called %d times; a broken custom icon must not silently fall back to the executable's icon", *calls)
+	}
+}
+
+func TestGetIcon_NonexistentExecutableErrors(t *testing.T) {
+	dir := t.TempDir()
+	missing := filepath.Join(dir, "gone", "MapleStory.exe")
+
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, calls := countingExtract(solidRGBA(32, 32, color.RGBA{A: 255}), nil)
+	extractor.extract = extract
+
+	result, err := extractor.GetIcon(missing, "")
+	if err == nil {
+		t.Fatal("GetIcon succeeded for a nonexistent executable; it must return an error and no image")
+	}
+	if result != nil {
+		t.Errorf("result = %+v, want nil", result)
+	}
+	if !strings.Contains(err.Error(), missing) {
+		t.Errorf("error %q does not name the executable path %q", err, missing)
+	}
+	if *calls != 0 {
+		t.Errorf("extract called %d times; a missing file must be rejected before the platform seam", *calls)
+	}
+}
+
+func TestGetIcon_ExtractionErrorPropagates(t *testing.T) {
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, _ := countingExtract(nil, fmt.Errorf("no icons found"))
+	extractor.extract = extract
+
+	result, err := extractor.GetIcon(exePath, "")
+	if err == nil {
+		t.Fatal("GetIcon succeeded; an extraction failure must not be substituted with an image")
+	}
+	if result != nil {
+		t.Errorf("result = %+v, want nil", result)
+	}
+	if !strings.Contains(err.Error(), "no icons found") {
+		t.Errorf("error %q does not wrap the underlying failure", err)
+	}
+}
+
+func TestGetIcon_ScalesExtractedIconTo32(t *testing.T) {
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	extractor := NewIconExtractor(filepath.Join(dir, "cache"))
+	extract, calls := countingExtract(solidRGBA(48, 48, color.RGBA{R: 9, G: 9, B: 9, A: 255}), nil)
+	extractor.extract = extract
+
+	result, err := extractor.GetIcon(exePath, "")
 	if err != nil {
-		t.Errorf("Expected no error, got: %v", err)
+		t.Fatalf("GetIcon: %v", err)
 	}
-
-	if path == "" {
-		t.Error("Expected non-empty path")
+	if *calls != 1 {
+		t.Errorf("extract called %d times, want 1", *calls)
 	}
-
-	// Verify the cached icon file was created
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		t.Errorf("Expected cached icon file to exist at %s", path)
+	if b := result.Icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("icon is %dx%d, want 32x32", b.Dx(), b.Dy())
+	}
+	if result.CustomIcon != "" {
+		t.Errorf("CustomIcon = %q, want empty for an extracted icon", result.CustomIcon)
+	}
+	if result.OriginalPath != exePath {
+		t.Errorf("OriginalPath = %q, want %q", result.OriginalPath, exePath)
 	}
 }
 
-func TestFindBestIcon(t *testing.T) {
-	// Create test images of different sizes
-	icons := []image.Image{
-		image.NewRGBA(image.Rect(0, 0, 16, 16)), // 16x16
-		image.NewRGBA(image.Rect(0, 0, 32, 32)), // 32x32
-		image.NewRGBA(image.Rect(0, 0, 64, 64)), // 64x64
+// TestExtractIconImage_ErrorsOffWindows guards with runtime.GOOS rather than a
+// build tag so the assertion is visible in the file Linux compiles.
+func TestExtractIconImage_ErrorsOffWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Windows implementation is expected to succeed")
 	}
 
-	// Test finding 32x32 icon
-	best := FindBestIcon(icons, IconSize32x32)
-	if best == nil {
-		t.Fatal("Expected best icon, got nil")
-	}
+	img, err := extractIconImage("/some/path.exe")
 
-	bounds := best.Bounds()
-	if bounds.Dx() != 32 || bounds.Dy() != 32 {
-		t.Errorf("Expected 32x32 icon, got %dx%d", bounds.Dx(), bounds.Dy())
+	if err == nil {
+		t.Fatal("extractIconImage succeeded off Windows; the stub must fail rather than fake")
 	}
+	if img != nil {
+		t.Errorf("img = %v, want nil", img)
+	}
+	if !strings.Contains(err.Error(), "Windows") {
+		t.Errorf("error %q should say extraction is Windows-only", err)
+	}
+}
 
-	// Test with empty slice
-	best = FindBestIcon([]image.Image{}, IconSize32x32)
-	if best != nil {
-		t.Error("Expected nil for empty icon slice")
-	}
+// TestGetIcon_NilExtractPanics documents that a zero-value IconExtractor is a
+// programming error, not a case to silently default at call time.
+func TestGetIcon_NilExtractPanics(t *testing.T) {
+	dir := t.TempDir()
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	defer func() {
+		if recover() == nil {
+			t.Error("GetIcon did not panic with a nil extract field")
+		}
+	}()
+
+	extractor := &IconExtractor{cacheDir: filepath.Join(dir, "cache")}
+	_, _ = extractor.GetIcon(exePath, "")
 }
 
 func TestClearCache(t *testing.T) {
-	// Create a temporary cache directory
-	cacheDir := filepath.Join(os.TempDir(), "test-icon-cache-clear")
-	defer os.RemoveAll(cacheDir)
-
+	cacheDir := filepath.Join(t.TempDir(), "cache")
 	extractor := NewIconExtractor(cacheDir)
 
-	// Create a dummy cache file
-	if err := os.MkdirAll(cacheDir, 0755); err != nil {
-		t.Fatal("Failed to create cache dir:", err)
-	}
+	dummy := filepath.Join(cacheDir, "dummy.png")
+	writeExecutable(t, dummy, "dummy")
 
-	dummyFile := filepath.Join(cacheDir, "dummy.png")
-	if err := os.WriteFile(dummyFile, []byte("dummy"), 0644); err != nil {
-		t.Fatal("Failed to create dummy file:", err)
-	}
-
-	// Verify file exists
-	if _, err := os.Stat(dummyFile); os.IsNotExist(err) {
-		t.Fatal("Dummy file should exist")
-	}
-
-	// Clear cache
 	if err := extractor.ClearCache(); err != nil {
-		t.Errorf("Failed to clear cache: %v", err)
+		t.Fatalf("ClearCache: %v", err)
+	}
+	if _, err := os.Stat(dummy); !os.IsNotExist(err) {
+		t.Error("cached file survived ClearCache")
 	}
 
-	// Verify file no longer exists
-	if _, err := os.Stat(dummyFile); !os.IsNotExist(err) {
-		t.Error("Dummy file should have been deleted")
-	}
-}
-
-func TestAbsFunction(t *testing.T) {
-	tests := []struct {
-		input    int
-		expected int
-	}{
-		{5, 5},
-		{-5, 5},
-		{0, 0},
-		{-100, 100},
-		{100, 100},
-	}
-
-	for _, test := range tests {
-		result := abs(test.input)
-		if result != test.expected {
-			t.Errorf("abs(%d) = %d, expected %d", test.input, result, test.expected)
-		}
+	// Clearing an already-absent cache is not an error.
+	if err := extractor.ClearCache(); err != nil {
+		t.Errorf("ClearCache on a missing directory: %v", err)
 	}
 }
 
 func TestIconSizes(t *testing.T) {
-	// Test predefined icon sizes
-	if IconSize16x16.Width != 16 || IconSize16x16.Height != 16 {
-		t.Error("IconSize16x16 has incorrect dimensions")
+	cases := []struct {
+		name string
+		size IconSize
+		want int
+	}{
+		{"16", IconSize16x16, 16},
+		{"32", IconSize32x32, 32},
+		{"48", IconSize48x48, 48},
+		{"64", IconSize64x64, 64},
+		{"128", IconSize128x128, 128},
 	}
-
-	if IconSize32x32.Width != 32 || IconSize32x32.Height != 32 {
-		t.Error("IconSize32x32 has incorrect dimensions")
-	}
-
-	if IconSize48x48.Width != 48 || IconSize48x48.Height != 48 {
-		t.Error("IconSize48x48 has incorrect dimensions")
-	}
-
-	if IconSize64x64.Width != 64 || IconSize64x64.Height != 64 {
-		t.Error("IconSize64x64 has incorrect dimensions")
-	}
-
-	if IconSize128x128.Width != 128 || IconSize128x128.Height != 128 {
-		t.Error("IconSize128x128 has incorrect dimensions")
+	for _, tc := range cases {
+		if tc.size.Width != tc.want || tc.size.Height != tc.want {
+			t.Errorf("IconSize%s = %dx%d, want %dx%d", tc.name, tc.size.Width, tc.size.Height, tc.want, tc.want)
+		}
 	}
 }
 
 func TestSaveCustomIcon(t *testing.T) {
-	// Create a temporary cache directory
-	cacheDir := filepath.Join(os.TempDir(), "test-custom-icon-cache")
-	defer os.RemoveAll(filepath.Dir(cacheDir))
-
+	cacheDir := filepath.Join(t.TempDir(), "cache")
 	extractor := NewIconExtractor(cacheDir)
 
-	// Create a simple test PNG image
-	testImg := createPlaceholderIcon()
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, testImg); err != nil {
-		t.Fatalf("Failed to encode test PNG: %v", err)
+	if err := png.Encode(&buf, solidRGBA(32, 32, color.RGBA{A: 255})); err != nil {
+		t.Fatalf("png.Encode: %v", err)
 	}
 
-	iconData := buf.Bytes()
-
-	// Test saving custom icon
-	filename := "test_icon"
-	iconPath, err := extractor.SaveCustomIcon(iconData, filename)
+	iconPath, err := extractor.SaveCustomIcon(buf.Bytes(), "test_icon")
 	if err != nil {
-		t.Fatalf("Failed to save custom icon: %v", err)
+		t.Fatalf("SaveCustomIcon: %v", err)
 	}
-
-	// Verify the file was created
-	if _, err := os.Stat(iconPath); os.IsNotExist(err) {
-		t.Error("Custom icon file was not created")
+	if _, err := os.Stat(iconPath); err != nil {
+		t.Errorf("saved icon is missing: %v", err)
 	}
-
-	// Verify the filename has .png extension
 	if !strings.HasSuffix(iconPath, ".png") {
-		t.Error("Custom icon file should have .png extension")
+		t.Errorf("iconPath = %q, want a .png suffix", iconPath)
 	}
 
-	// Test with filename that already has .png extension
-	filename2 := "test_icon2.png"
-	iconPath2, err := extractor.SaveCustomIcon(iconData, filename2)
+	iconPath2, err := extractor.SaveCustomIcon(buf.Bytes(), "test_icon2.png")
 	if err != nil {
-		t.Fatalf("Failed to save custom icon with .png extension: %v", err)
+		t.Fatalf("SaveCustomIcon with extension: %v", err)
 	}
-
-	// Verify it doesn't add double .png extension
 	if strings.HasSuffix(iconPath2, ".png.png") {
-		t.Error("Double .png extension was added")
+		t.Errorf("iconPath2 = %q, extension was doubled", iconPath2)
 	}
 }
 
 func TestValidateCustomIcon(t *testing.T) {
-	cacheDir := filepath.Join(os.TempDir(), "test-validate-icon-cache")
-	extractor := NewIconExtractor(cacheDir)
+	extractor := NewIconExtractor(filepath.Join(t.TempDir(), "cache"))
 
-	// Test with valid PNG data
-	testImg := createPlaceholderIcon()
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, testImg); err != nil {
-		t.Fatalf("Failed to encode test PNG: %v", err)
+	if err := png.Encode(&buf, solidRGBA(32, 32, color.RGBA{A: 255})); err != nil {
+		t.Fatalf("png.Encode: %v", err)
 	}
-
-	iconData := buf.Bytes()
-	if err := extractor.ValidateCustomIcon(iconData); err != nil {
-		t.Errorf("Valid PNG was rejected: %v", err)
+	if err := extractor.ValidateCustomIcon(buf.Bytes()); err != nil {
+		t.Errorf("valid PNG rejected: %v", err)
 	}
-
-	// Test with invalid data
-	invalidData := []byte("not an image")
-	if err := extractor.ValidateCustomIcon(invalidData); err == nil {
-		t.Error("Invalid data was accepted as valid PNG")
+	if err := extractor.ValidateCustomIcon([]byte("not an image")); err == nil {
+		t.Error("invalid data accepted")
 	}
-
-	// Test with empty data
-	if err := extractor.ValidateCustomIcon([]byte{}); err == nil {
-		t.Error("Empty data was accepted as valid PNG")
+	if err := extractor.ValidateCustomIcon(nil); err == nil {
+		t.Error("empty data accepted")
 	}
 }
 
 func TestDeleteCustomIcon(t *testing.T) {
-	cacheDir := filepath.Join(os.TempDir(), "test-delete-icon-cache")
-	defer os.RemoveAll(filepath.Dir(cacheDir))
-
+	cacheDir := filepath.Join(t.TempDir(), "cache")
 	extractor := NewIconExtractor(cacheDir)
 
-	// Create a test icon first
-	testImg := createPlaceholderIcon()
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, testImg); err != nil {
-		t.Fatalf("Failed to encode test PNG: %v", err)
+	if err := png.Encode(&buf, solidRGBA(32, 32, color.RGBA{A: 255})); err != nil {
+		t.Fatalf("png.Encode: %v", err)
 	}
-
-	iconData := buf.Bytes()
-	iconPath, err := extractor.SaveCustomIcon(iconData, "test_delete")
+	iconPath, err := extractor.SaveCustomIcon(buf.Bytes(), "test_delete")
 	if err != nil {
-		t.Fatalf("Failed to save custom icon: %v", err)
+		t.Fatalf("SaveCustomIcon: %v", err)
 	}
 
-	// Verify the file exists
-	if _, err := os.Stat(iconPath); os.IsNotExist(err) {
-		t.Fatal("Custom icon file was not created")
-	}
-
-	// Delete the icon
 	if err := extractor.DeleteCustomIcon(iconPath); err != nil {
-		t.Errorf("Failed to delete custom icon: %v", err)
+		t.Fatalf("DeleteCustomIcon: %v", err)
 	}
-
-	// Verify the file was deleted
 	if _, err := os.Stat(iconPath); !os.IsNotExist(err) {
-		t.Error("Custom icon file was not deleted")
+		t.Error("custom icon survived deletion")
 	}
-
-	// Test deleting non-existent file (should not error)
 	if err := extractor.DeleteCustomIcon(iconPath); err != nil {
-		t.Errorf("Deleting non-existent file should not error: %v", err)
+		t.Errorf("deleting an absent icon should be a no-op, got: %v", err)
 	}
-
-	// Test attempting to delete file outside custom icons directory
-	outsidePath := "/some/outside/path.png"
-	if err := extractor.DeleteCustomIcon(outsidePath); err == nil {
-		t.Error("Should not be able to delete files outside custom icons directory")
+	if err := extractor.DeleteCustomIcon(filepath.Join(t.TempDir(), "outside.png")); err == nil {
+		t.Error("deletion outside the custom icons directory was allowed")
 	}
 }
 
 func TestGetCustomIconsDir(t *testing.T) {
-	cacheDir := filepath.Join(os.TempDir(), "test-get-dir-cache")
+	cacheDir := filepath.Join(t.TempDir(), "cache")
 	extractor := NewIconExtractor(cacheDir)
 
-	customDir := extractor.GetCustomIconsDir()
-	expectedDir := filepath.Join(filepath.Dir(cacheDir), "custom-icons")
-
-	if customDir != expectedDir {
-		t.Errorf("Expected custom icons directory %s, got %s", expectedDir, customDir)
+	want := filepath.Join(filepath.Dir(cacheDir), "custom-icons")
+	if got := extractor.GetCustomIconsDir(); got != want {
+		t.Errorf("GetCustomIconsDir() = %s, want %s", got, want)
 	}
 }

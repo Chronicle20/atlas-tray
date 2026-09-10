@@ -554,33 +554,6 @@ func parseArguments(args string) ([]string, error) {
 	return result, nil
 }
 
-// GetInstallationIconPath returns the icon path for a specific installation
-// This handles both custom icons and extracted executable icons
-func (im *InstallationManager) GetInstallationIconPath(region string, installationIndex int) (string, error) {
-	im.configLock.RLock()
-	defer im.configLock.RUnlock()
-
-	// Validate region and installation index
-	installations, exists := im.config[region]
-	if !exists {
-		return "", fmt.Errorf("region '%s' not found", region)
-	}
-
-	if installationIndex < 0 || installationIndex >= len(installations) {
-		return "", fmt.Errorf("installation index %d out of range for region '%s'", installationIndex, region)
-	}
-
-	installation := installations[installationIndex]
-
-	// Use the icon extractor to get the icon path
-	iconPath, err := im.iconExtractor.GetIconPath(installation.Path, installation.Icon)
-	if err != nil {
-		return "", fmt.Errorf("failed to get icon for installation '%s': %w", installation.Name, err)
-	}
-
-	return iconPath, nil
-}
-
 // GetInstallationIcon extracts and returns the icon for a specific installation
 func (im *InstallationManager) GetInstallationIcon(region string, installationIndex int) (*icons.ExtractorResult, error) {
 	im.configLock.RLock()
