@@ -137,14 +137,14 @@ jobs:
         For issues and support, please visit: https://github.com/Chronicle20/atlas-tray/issues
         "@ | Out-File -FilePath "$artifactDir/README.txt" -Encoding UTF8
 
-        # Create a ZIP archive
-        Compress-Archive -Path "$artifactDir/*" -DestinationPath "${{ env.ARTIFACT_NAME }}.zip"
-
+    # upload-artifact always zips the path it is given, so this uploads the
+    # staged directory rather than a zip of it. Handing it a pre-built
+    # Compress-Archive output produced a zip containing only a zip.
     - name: Upload build artifacts
       uses: actions/upload-artifact@v7
       with:
         name: ${{ env.ARTIFACT_NAME }}
-        path: ${{ env.ARTIFACT_NAME }}.zip
+        path: artifacts/
         retention-days: 90
 
   # Releases are cut deliberately, by publishing a GitHub release, not on every
@@ -161,9 +161,24 @@ jobs:
       with:
         path: artifacts
 
+    # download-artifact unpacks each artifact into artifacts/<name>/, so the
+    # release assets have to be re-zipped here. Output goes to dist/ rather
+    # than back into artifacts/ so the glob below cannot pick up a stale or
+    # nested archive.
+    - name: Zip release assets
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p dist
+        for dir in artifacts/*/; do
+          name="$(basename "$dir")"
+          (cd "$dir" && zip -r -X "$GITHUB_WORKSPACE/dist/$name.zip" .)
+        done
+        ls -l dist
+
     - name: Upload Release Assets
       uses: softprops/action-gh-release@v3
       with:
-        files: artifacts/**/*.zip
+        files: dist/*.zip
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
