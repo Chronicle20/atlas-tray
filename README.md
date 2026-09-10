@@ -256,6 +256,56 @@ atlas-tray/
 - Update documentation for user-facing changes
 - Ensure cross-platform compatibility considerations for Windows
 
+## Dependency Updates
+
+Dependencies are managed by [Renovate](https://docs.renovatebot.com/), configured
+in `.github/renovate.json`. It opens PRs against `go.mod`, `frontend/package.json`,
+and the GitHub Actions workflows on a weekly schedule (Monday before 6am, US
+Eastern), tracked on the repository's dependency dashboard issue.
+
+**Merges itself once CI is green:**
+
+- GitHub Actions digest, patch, and minor bumps.
+- npm `devDependencies` patch and minor bumps.
+- npm runtime patch bumps, batched into a single PR.
+
+**Always waits for a human:**
+
+- Every major version bump, in every ecosystem.
+- Minor bumps to `react`, `react-dom`, `tailwindcss`, `@tailwindcss/vite`, and
+  `@dnd-kit/*`. There is no frontend test runner — `tsc` will not catch a
+  drag-and-drop or layout regression.
+- **Any `github.com/wailsapp/wails/v3` bump.** These arrive labelled
+  `wails-alpha` in their own PR. Wails v3 is pre-1.0 and its API changes between
+  alpha releases. CI proves only that the code compiles and the unit tests pass;
+  it cannot tell you whether the tray icon renders, the window opens and
+  restores, or an installation actually launches. **Check those three things on
+  Windows before merging.**
+
+### `WAILS_VERSION` and `go.mod` must agree
+
+The `wails3` CLI generates the TypeScript bindings and the Windows `.syso`
+resource; `go.mod` pins the `wails/v3` library the binary compiles against. If
+they disagree you get bindings from one alpha against a binary from another.
+
+The CLI version lives in exactly one place per workflow — the `WAILS_VERSION`
+entry in the `env:` block of `.github/workflows/main-build.yml` and
+`.github/workflows/pr-build.yml`. Every `go install ...wails3@` line references
+it, a Renovate custom manager bumps it in the same PR as the `go.mod`
+requirement, and `.github/scripts/verify-wails-version.sh` fails the build on a
+mismatch or on an empty value.
+
+If you bump Wails by hand, change `go.mod` **and** both `WAILS_VERSION` entries.
+CI will stop you if you forget.
+
+### Known gap
+
+`@wailsio/runtime` is pinned to `"latest"` in `frontend/package.json`. Renovate
+cannot manage a dist-tag range, so that package gets no update PRs and no
+dashboard entry — it floats whenever `npm ci` regenerates the lockfile, and
+nothing asserts it matches the Wails release the Go side uses. Pinning it to an
+explicit version is tracked as separate work.
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
