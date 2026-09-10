@@ -64,9 +64,11 @@ Neither caused the crash; both would have surfaced immediately after it.
 
 `TestTrayIconIsWindowsCompatible` cannot run on the Linux dev host — the `tray`
 package needs pkg-config/GTK to compile — so it is verified by CI on Windows.
-The `CreateIconFromResourceEx` rejection itself is read from the Win32 contract
-and Wails' own usage, not observed; the decisive confirmation is a manual run of
-the rebuilt exe.
+
+**Confirmed.** The `CreateIconFromResourceEx` rejection was originally inferred
+from the Win32 contract and from Wails' own use of PNGs, not observed. A manual
+run of the rebuilt exe settled it: the app starts and the tray icon appears.
+Swapping the PNG in for the ICO is what fixed the startup crash.
 
 Nothing here was catchable by CI as it stands: every one of these defects lives
 in code that compiles and unit-tests cleanly. The manual Windows checklist in

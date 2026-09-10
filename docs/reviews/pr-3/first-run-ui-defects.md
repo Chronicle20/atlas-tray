@@ -85,16 +85,13 @@ Close-to-tray: not verifiable on the Linux dev host — the root package needs
 pkg-config/GTK to compile. Windows CI checks that it builds; the behaviour needs
 a manual run.
 
-## Open question
+## Resolved: the tray is working
 
-The first screenshot shows the window visible immediately at startup. After the
-`ApplicationStarted` change that happens only when the tray failed to initialize
-(fallback) or when the saved state was `visible: true`; the reported
-`settings.json` had `visible: false`. Whether a tray icon is now present was not
-stated. If it is not, the icon fix did not land and the tray failure is being
-masked by the fallback — build with `go build -o atlas-tray-debug.exe .` (no
-`production` tag, no `-H windowsgui`) and run from PowerShell to see the
-warning.
+The concern was that the window appearing at startup meant the tray had failed
+and the `ApplicationStarted` fallback was masking it. It had not: the tray icon
+is present on the rebuilt exe, which also confirms the icon root cause recorded
+in `startup-crash.md`. The window was reached through the tray, not through the
+fallback path.
 
 ## Follow-up worth filing
 
