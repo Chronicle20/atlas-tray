@@ -5,6 +5,8 @@ package main
 import (
 	"io"
 	"log"
+	"log/slog"
+	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -38,8 +40,22 @@ func createAppWithBuildOptions(appService *App) *application.App {
 			DisableQuitOnLastWindowClosed: true,
 		},
 		// Production-specific optimizations
-		Logger: nil, // Disable debug logging
+		Logger: productionLogger(appService),
 	})
 
 	return app
+}
+
+// productionLogger returns nil - which Wails resolves to a logger over
+// io.Discard (application.go:64) - unless the debug console is enabled, in
+// which case Wails' own diagnostics go to the console alongside ours. Wails
+// logs the failures inside its startup that this application cannot otherwise
+// observe; discarding them unconditionally is what made the first tray crash a
+// silent exit.
+func productionLogger(appService *App) *slog.Logger {
+	if !appService.settingsManager.GetDebugConsole() {
+		return nil
+	}
+
+	return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }

@@ -49,6 +49,12 @@ type Settings struct {
 	ConfigPath            string      `json:"configPath"`            // Full path to the config.json file
 	Window                WindowState `json:"window"`                // Window state (position and size)
 	MinimizeToTrayOnClose bool        `json:"minimizeToTrayOnClose"` // Whether to minimize to tray when closing
+	// DebugConsole opens a console window at startup and sends the log there.
+	// Off by default: a production build is linked with -H windowsgui and has
+	// no console, which is why a failure inside Wails startup is invisible
+	// without this. Editing settings.json by hand is the only way to turn it
+	// on, which is deliberate - it is a debugging aid, not a feature.
+	DebugConsole bool `json:"debugConsole"`
 }
 
 // DefaultSettings returns the default application settings
@@ -63,6 +69,7 @@ func DefaultSettings() *Settings {
 			Visible: false, // Default to hidden since app starts in tray
 		},
 		MinimizeToTrayOnClose: true,
+		DebugConsole:          false,
 	}
 }
 

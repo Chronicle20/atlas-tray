@@ -26,6 +26,23 @@ func main() {
 		log.Printf("Warning: Failed to load settings for window state, using defaults: %v", err)
 	}
 
+	// Open the debug console before anything else can fail. This is the first
+	// thing after settings load precisely so that a later startup failure has
+	// somewhere to be seen; opening it any later would miss the window in which
+	// this application has historically died.
+	if appService.settingsManager.GetDebugConsole() {
+		if err := enableDebugConsole(); err != nil {
+			// Nothing to report this to - if there were, the console would not
+			// be needed. A dev build lands here because it already has one.
+			_ = err
+		} else {
+			// enableDebugConsole redirects the standard logger itself, which
+			// also undoes the log.SetOutput(io.Discard) that
+			// build_production.go's init applied.
+			log.Println("Debug console enabled via settings.json")
+		}
+	}
+
 	// Get saved window state
 	windowState := appService.settingsManager.GetWindowState()
 

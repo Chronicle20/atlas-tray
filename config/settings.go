@@ -159,6 +159,16 @@ func (sm *SettingsManager) GetMinimizeToTrayOnClose() bool {
 	return sm.settings.MinimizeToTrayOnClose
 }
 
+// GetDebugConsole reports whether the debug console should be opened at startup.
+// There is no setter: this is turned on by editing settings.json by hand, and is
+// read once during startup before the window exists.
+func (sm *SettingsManager) GetDebugConsole() bool {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
+	return sm.settings.DebugConsole
+}
+
 // SetMinimizeToTrayOnClose updates the minimize to tray setting and saves
 func (sm *SettingsManager) SetMinimizeToTrayOnClose(minimize bool) error {
 	sm.mu.Lock()
