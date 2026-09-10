@@ -17,7 +17,7 @@ none should be ticked by anyone who has not personally run it.
 1. On a Windows machine with Go 1.24+, Node 18+, and the project's `task`
    CLI, `task build` from the repo root to produce `atlas-tray.exe`.
 2. Launch the produced binary.
-3. Work through items 1-7 below in order. For each, record:
+3. Work through items 1-8 below in order. For each, record:
    - Windows build/version used
    - The specific client executable(s) tested
    - PASS or FAIL
@@ -77,6 +77,23 @@ none should be ticked by anyone who has not personally run it.
    columns for the app's process. Record both counts. Click Refresh in the
    app's UI twenty times. Record both counts again. They must return to
    roughly the starting values, not climb monotonically with each refresh.
+   - Result: _NOT RUN_
+
+8. **32-bpp alpha is not double-premultiplied.**
+   Item 2 deliberately avoids the 32-bpp path; this item is the only one that
+   exercises it, and it is the one place an unverifiable assumption lives.
+   `icons/extractor_windows.go` (32-bpp branch) assumes a win32 icon colour
+   bitmap carries **straight** (non-premultiplied) alpha and premultiplies it
+   itself. If those bitmaps are in fact already premultiplied, the code
+   premultiplies a second time and every semi-transparent pixel darkens — an
+   error no automated test on any host can detect.
+   Pick an executable whose icon has soft, anti-aliased edges or a drop shadow
+   (a 32-bpp icon with an alpha channel — `notepad.exe` is acceptable *here*,
+   unlike item 2). Render it in a row at 32x32, then open the same executable
+   in Explorer at the same icon size and put the two side by side. The edge
+   pixels must match: look specifically for edges that are darker in the app
+   than in Explorer, or for a dark halo/outline ringing the glyph. Any such
+   darkening is a FAIL and means the premultiply step must be removed.
    - Result: _NOT RUN_
 
 ## Open findings

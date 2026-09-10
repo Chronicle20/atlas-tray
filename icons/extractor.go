@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -70,6 +71,9 @@ func (e *IconExtractor) GetIcon(executablePath, customIconPath string) (*Extract
 		if err != nil {
 			return nil, fmt.Errorf("failed to load custom icon %q: %w", customIconPath, err)
 		}
+		if err := checkIconBounds(icon); err != nil {
+			return nil, fmt.Errorf("custom icon %q is unusable: %w", customIconPath, err)
+		}
 		return &ExtractorResult{
 			Icon:         ScaleToFit(icon, IconSize32x32.Width),
 			Size:         IconSize32x32,
@@ -98,6 +102,29 @@ func (e *IconExtractor) GetIconDataURL(executablePath, customIconPath string) (s
 	}
 
 	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+// errDegenerateIcon marks an image that carries no pixels — a nil image, or one
+// whose bounds are empty on either axis.
+var errDegenerateIcon = errors.New("icon has no pixels")
+
+// checkIconBounds rejects an image that ScaleToFit cannot meaningfully scale.
+//
+// ScaleToFit answers a degenerate source with a fully transparent target and no
+// error, because it is a geometry helper with no view on policy. The policy
+// lives here: the extractor is what PNG-encodes the result into the on-disk
+// cache and hands it to the frontend, so an empty icon must be refused before
+// it can be written anywhere. A transparent 32x32 PNG in the cache is
+// indistinguishable from a working extraction and would be served for the life
+// of the executable's mtime.
+func checkIconBounds(img image.Image) error {
+	if img == nil {
+		return fmt.Errorf("%w: no image was produced", errDegenerateIcon)
+	}
+	if b := img.Bounds(); b.Dx() <= 0 || b.Dy() <= 0 {
+		return fmt.Errorf("%w: bounds are %dx%d", errDegenerateIcon, b.Dx(), b.Dy())
+	}
+	return nil
 }
 
 // loadCustomIcon loads a custom icon from a file path
@@ -295,12 +322,22 @@ func (e *IconExtractor) extractFromExecutable(executablePath string) (*Extractor
 	cachePath := filepath.Join(e.cacheDir, cacheFileName(absPath, info))
 
 	if cached, err := e.loadCachedIcon(cachePath); err == nil {
-		return &ExtractorResult{
-			Icon:         cached,
-			Size:         IconSize32x32,
-			OriginalPath: executablePath,
-			CustomIcon:   "",
-		}, nil
+		// ExtractorResult.Size claims 32x32; verify rather than assume. An
+		// entry written by an older build, or by anything else that shares the
+		// cache directory, would otherwise be reported at a size it is not.
+		// A mismatch is handled exactly like a corrupt entry: logged, then a
+		// real extraction overwrites it.
+		b := cached.Bounds()
+		if b.Dx() == IconSize32x32.Width && b.Dy() == IconSize32x32.Height {
+			return &ExtractorResult{
+				Icon:         cached,
+				Size:         IconSize32x32,
+				OriginalPath: executablePath,
+				CustomIcon:   "",
+			}, nil
+		}
+		log.Printf("icons: ignoring cache entry %q: it is %dx%d, want %dx%d",
+			cachePath, b.Dx(), b.Dy(), IconSize32x32.Width, IconSize32x32.Height)
 	} else if !os.IsNotExist(err) {
 		// A corrupt or unreadable cache entry is a miss, not a failure — but it
 		// is not silent either. This is a deliberate, sanctioned exception to
@@ -313,6 +350,9 @@ func (e *IconExtractor) extractFromExecutable(executablePath string) (*Extractor
 	icon, err := e.extract(absPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to extract icon from %q: %w", executablePath, err)
+	}
+	if err := checkIconBounds(icon); err != nil {
+		return nil, fmt.Errorf("icon extracted from %q is unusable: %w", executablePath, err)
 	}
 
 	scaled := ScaleToFit(icon, IconSize32x32.Width)

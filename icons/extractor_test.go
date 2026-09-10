@@ -3,6 +3,7 @@ package icons
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -581,5 +582,109 @@ func TestGetIconDataURL_PropagatesErrors(t *testing.T) {
 	}
 	if dataURL != "" {
 		t.Errorf("dataURL = %q, want empty on error", dataURL)
+	}
+}
+
+func TestCheckIconBounds(t *testing.T) {
+	tests := []struct {
+		name    string
+		img     image.Image
+		wantErr bool
+	}{
+		{name: "nil image", img: nil, wantErr: true},
+		{name: "zero by zero", img: image.NewRGBA(image.Rect(0, 0, 0, 0)), wantErr: true},
+		{name: "zero width", img: image.NewRGBA(image.Rect(0, 0, 0, 32)), wantErr: true},
+		{name: "zero height", img: image.NewRGBA(image.Rect(0, 0, 32, 0)), wantErr: true},
+		{name: "single pixel", img: image.NewRGBA(image.Rect(0, 0, 1, 1))},
+		{name: "offset origin", img: image.NewRGBA(image.Rect(7, 9, 15, 21))},
+		{name: "square", img: image.NewRGBA(image.Rect(0, 0, 48, 48))},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkIconBounds(tc.img)
+			if tc.wantErr && err == nil {
+				t.Fatalf("checkIconBounds(%v) = nil, want an error", tc.img)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("checkIconBounds(%v) = %v, want nil", tc.img, err)
+			}
+			if tc.wantErr && !errors.Is(err, errDegenerateIcon) {
+				t.Errorf("error %v does not wrap errDegenerateIcon", err)
+			}
+		})
+	}
+}
+
+// TestGetIcon_DegenerateExtractedIconErrorsAndIsNotCached is the reachability
+// test for the guard between the platform seam and ScaleToFit. Without it,
+// ScaleToFit answers an empty source with a fully transparent 32x32 image and
+// no error, which extractFromExecutable would PNG-encode into the cache — a
+// blank icon that then looks like a successful extraction for the life of the
+// executable's mtime.
+func TestGetIcon_DegenerateExtractedIconErrorsAndIsNotCached(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache")
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	extractor := NewIconExtractor(cacheDir)
+	extract, _ := countingExtract(image.NewRGBA(image.Rect(0, 0, 0, 0)), nil)
+	extractor.extract = extract
+
+	result, err := extractor.GetIcon(exePath, "")
+	if err == nil {
+		t.Fatal("GetIcon succeeded for an empty extracted icon; a blank image must not pass as a working extraction")
+	}
+	if result != nil {
+		t.Errorf("result = %+v, want nil", result)
+	}
+	if !strings.Contains(err.Error(), exePath) {
+		t.Errorf("error %q does not name the executable path %q", err, exePath)
+	}
+
+	entries, globErr := filepath.Glob(filepath.Join(cacheDir, "*"))
+	if globErr != nil {
+		t.Fatalf("Glob: %v", globErr)
+	}
+	if len(entries) != 0 {
+		t.Errorf("cache contains %v, want nothing written for a degenerate icon", entries)
+	}
+}
+
+// TestExtractFromExecutable_WrongSizedCacheEntryIsAMiss covers the cache-hit
+// bounds check: ExtractorResult.Size claims 32x32, so an entry that is not
+// 32x32 must be discarded and re-extracted rather than returned under a size it
+// does not have.
+func TestExtractFromExecutable_WrongSizedCacheEntryIsAMiss(t *testing.T) {
+	dir := t.TempDir()
+	cacheDir := filepath.Join(dir, "cache")
+	exePath := filepath.Join(dir, "MapleStory.exe")
+	writeExecutable(t, exePath, "MZ")
+
+	info, err := os.Stat(exePath)
+	if err != nil {
+		t.Fatalf("Stat: %v", err)
+	}
+	absPath, err := filepath.Abs(filepath.Clean(exePath))
+	if err != nil {
+		t.Fatalf("Abs: %v", err)
+	}
+	cachePath := filepath.Join(cacheDir, cacheFileName(absPath, info))
+	writePNG(t, cachePath, solidRGBA(16, 16, color.RGBA{R: 1, G: 2, B: 3, A: 255}))
+
+	extractor := NewIconExtractor(cacheDir)
+	extract, calls := countingExtract(solidRGBA(48, 48, color.RGBA{R: 200, G: 100, B: 50, A: 255}), nil)
+	extractor.extract = extract
+
+	result, err := extractor.GetIcon(exePath, "")
+	if err != nil {
+		t.Fatalf("GetIcon: %v", err)
+	}
+	if *calls != 1 {
+		t.Errorf("extract called %d times, want 1 (a wrong-sized cache entry must be treated as a miss)", *calls)
+	}
+	if b := result.Icon.Bounds(); b.Dx() != 32 || b.Dy() != 32 {
+		t.Errorf("icon is %dx%d, want 32x32", b.Dx(), b.Dy())
 	}
 }
