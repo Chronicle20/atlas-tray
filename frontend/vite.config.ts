@@ -21,11 +21,14 @@ export default defineConfig(({ mode }) => ({
     sourcemap: mode !== 'production',
     rollupOptions: {
       output: {
-        manualChunks: {
-          // Split vendor chunks for better caching
-          vendor: ['react', 'react-dom'],
-          ui: ['@radix-ui/react-dialog', '@radix-ui/react-label', '@radix-ui/react-slot', '@radix-ui/react-toast'],
-          dnd: ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities'],
+        // Split vendor chunks for better caching. Vite 8 bundles with
+        // rolldown, which accepts only the function form of manualChunks —
+        // the object form throws "manualChunks is not a function" at build.
+        manualChunks(id: string) {
+          if (!id.includes('node_modules')) return
+          if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return 'vendor'
+          if (id.includes('@radix-ui')) return 'ui'
+          if (id.includes('@dnd-kit')) return 'dnd'
         },
       },
     },
