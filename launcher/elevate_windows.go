@@ -51,6 +51,10 @@ const (
 	// seeMaskFlagDDEWait lets any DDE conversation finish before returning.
 	seeMaskFlagDDEWait = 0x00000100
 	// SEE_MASK_NO_CONSOLE is deliberately NOT set (FR-6).
+
+	// rpcEChangedMode is RPC_E_CHANGED_MODE: CoInitializeEx failed because this
+	// thread is already COM-initialized in a different apartment model.
+	rpcEChangedMode = 0x80010106
 )
 
 var (
@@ -80,13 +84,30 @@ func shellExecuteRunas(exePath, params, workingDir string) (windows.Handle, erro
 
 		// S_FALSE (1) means COM was already initialized on this thread, which
 		// is a success that still requires a matching CoUninitialize.
+		//
+		// RPC_E_CHANGED_MODE (0x80010106) means the thread is already
+		// COM-initialized in a different apartment model (e.g. MTA, which
+		// Wails may have set up elsewhere on a reused runtime thread).
+		// ShellExecuteExW works fine called from an MTA thread, so this is
+		// also a success — but the apartment on this thread belongs to
+		// whoever initialized it first, so we must NOT call the matching
+		// CoUninitialize; doing so would tear down someone else's apartment.
+		uninitializeCOM := true
 		if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil {
-			if errno, ok := err.(syscall.Errno); !ok || errno != 1 {
+			errno, ok := err.(syscall.Errno)
+			switch {
+			case ok && errno == 1:
+				// S_FALSE: fall through, still owns a reference to uninitialize.
+			case ok && errno == rpcEChangedMode:
+				uninitializeCOM = false
+			default:
 				resultCh <- result{err: fmt.Errorf("initializing COM for elevated launch: %w", err)}
 				return
 			}
 		}
-		defer windows.CoUninitialize()
+		if uninitializeCOM {
+			defer windows.CoUninitialize()
+		}
 
 		verb, err := windows.UTF16PtrFromString("runas")
 		if err != nil {
@@ -146,35 +167,62 @@ func shellExecuteRunas(exePath, params, workingDir string) (windows.Handle, erro
 }
 
 // elevatedWaiter observes an elevated process's termination through its handle.
+//
+// process and cancelEvent are guarded by mu together with waiting/closed/
+// cancelled so that SetEvent (in Cancel) and CloseHandle (in Wait and Cancel)
+// can never race each other: both only ever touch the handles while holding
+// mu, so a Cancel landing after the handles are closed is structurally
+// impossible rather than merely unlikely. mu is never held across the
+// blocking WaitForMultipleObjects call, so Cancel can always make progress.
 type elevatedWaiter struct {
-	handle windows.Handle
-	// cancelEvent is a manual-reset event signaled on manager shutdown. Waiting
-	// on {handle, cancelEvent} rather than handle alone is what stops the wait
-	// goroutine and the handle from being stranded for the lifetime of the game.
+	mu          sync.Mutex
+	process     windows.Handle
 	cancelEvent windows.Handle
 	pid         int
-	closeOnce   sync.Once
-	cancelOnce  sync.Once
+	waiting     bool // a Wait call is currently blocked on the handles
+	closed      bool // the handles have been closed and must not be touched again
+	cancelled   bool // Cancel ran before any Wait
 }
 
 // Wait blocks until the elevated process exits or the manager cancels.
 func (w *elevatedWaiter) Wait() error {
-	defer w.closeHandles()
+	w.mu.Lock()
+	if w.closed || w.cancelled {
+		if !w.closed {
+			w.closeLocked()
+		}
+		w.mu.Unlock()
+		return errWaitAbandoned
+	}
+	w.waiting = true
+	process, cancelEvent := w.process, w.cancelEvent
+	w.mu.Unlock()
 
 	event, err := windows.WaitForMultipleObjects(
-		[]windows.Handle{w.handle, w.cancelEvent}, false, windows.INFINITE)
+		[]windows.Handle{process, cancelEvent}, false, windows.INFINITE)
+
+	w.mu.Lock()
+	w.waiting = false
 	if err != nil {
+		w.closeLocked()
+		w.mu.Unlock()
 		return fmt.Errorf("waiting for elevated process: %w", err)
 	}
 	if event == windows.WAIT_OBJECT_0+1 {
 		// The manager shut down. The game is still running; we simply stopped
 		// watching it.
+		w.closeLocked()
+		w.mu.Unlock()
 		return errWaitAbandoned
 	}
 
 	var code uint32
-	if err := windows.GetExitCodeProcess(w.handle, &code); err != nil {
-		return fmt.Errorf("reading elevated process exit code: %w", err)
+	codeErr := windows.GetExitCodeProcess(w.process, &code)
+	w.closeLocked()
+	w.mu.Unlock()
+
+	if codeErr != nil {
+		return fmt.Errorf("reading elevated process exit code: %w", codeErr)
 	}
 	if code != 0 {
 		return exitCodeError{code: int(code)}
@@ -185,26 +233,42 @@ func (w *elevatedWaiter) Wait() error {
 // PID returns the elevated process's ID, or 0 if GetProcessId failed at launch.
 func (w *elevatedWaiter) PID() int { return w.pid }
 
-// Cancel signals the wait to give up. Idempotent, and safe to call concurrently
-// with Wait. It does not terminate the elevated process.
+// Cancel signals the wait to give up, or releases the handles directly if no
+// Wait is in flight. Idempotent, and safe to call concurrently with Wait. It
+// does not terminate the elevated process.
 func (w *elevatedWaiter) Cancel() {
-	w.cancelOnce.Do(func() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.closed {
+		return
+	}
+	if w.waiting {
+		// Safe: closing only ever happens under this same lock, so the handle
+		// cannot have been closed between us observing w.waiting and calling
+		// SetEvent.
 		if err := windows.SetEvent(w.cancelEvent); err != nil {
 			log.Printf("Failed to signal cancel event for elevated process %d: %v", w.pid, err)
 		}
-	})
+		return
+	}
+
+	w.cancelled = true
+	w.closeLocked()
 }
 
-// closeHandles closes both handles exactly once (FR-20).
-func (w *elevatedWaiter) closeHandles() {
-	w.closeOnce.Do(func() {
-		if err := windows.CloseHandle(w.handle); err != nil {
-			log.Printf("Failed to close elevated process handle for pid %d: %v", w.pid, err)
-		}
-		if err := windows.CloseHandle(w.cancelEvent); err != nil {
-			log.Printf("Failed to close cancel event for pid %d: %v", w.pid, err)
-		}
-	})
+// closeLocked closes both handles exactly once (FR-20). Callers must hold mu.
+func (w *elevatedWaiter) closeLocked() {
+	if w.closed {
+		return
+	}
+	w.closed = true
+	if err := windows.CloseHandle(w.process); err != nil {
+		log.Printf("Failed to close elevated process handle for pid %d: %v", w.pid, err)
+	}
+	if err := windows.CloseHandle(w.cancelEvent); err != nil {
+		log.Printf("Failed to close cancel event for pid %d: %v", w.pid, err)
+	}
 }
 
 // elevatedCommandLine validates installation.Args with the same parser the
@@ -262,7 +326,7 @@ func elevatedLaunch(installation config.Installation, workingDir string) (proces
 	}
 
 	return &elevatedWaiter{
-		handle:      handle,
+		process:     handle,
 		cancelEvent: cancelEvent,
 		pid:         int(pid),
 	}, nil

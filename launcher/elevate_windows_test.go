@@ -3,7 +3,10 @@
 package launcher
 
 import (
+	"errors"
+	"os/exec"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -88,5 +91,115 @@ func TestShellExecuteInfoSizeMatchesArchitecture(t *testing.T) {
 	}
 	if got != want {
 		t.Errorf("sizeof(SHELLEXECUTEINFOW) = %d, want %d", got, want)
+	}
+}
+
+// newTestWaiter builds an elevatedWaiter around cmd's already-started process,
+// duplicating a fresh handle rather than reusing cmd's internal one so the
+// waiter's own CloseHandle calls do not fight exec.Cmd for ownership.
+func newTestWaiter(t *testing.T, cmd *exec.Cmd) *elevatedWaiter {
+	t.Helper()
+
+	pid := cmd.Process.Pid
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION|windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		t.Fatalf("OpenProcess(%d) error = %v", pid, err)
+	}
+
+	cancelEvent, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		_ = windows.CloseHandle(handle)
+		t.Fatalf("CreateEvent error = %v", err)
+	}
+
+	return &elevatedWaiter{
+		process:     handle,
+		cancelEvent: cancelEvent,
+		pid:         pid,
+	}
+}
+
+// TestElevatedWaiterWaitReportsExitCode proves Wait surfaces a non-zero exit
+// through the same exitCoder contract categorizeRuntimeError relies on
+// (manager.go), without requiring elevation: any process handle works.
+func TestElevatedWaiterWaitReportsExitCode(t *testing.T) {
+	cmd := exec.Command("cmd", "/c", "exit", "3")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+
+	w := newTestWaiter(t, cmd)
+
+	err := w.Wait()
+
+	// Let exec.Cmd reap its own view of the process so the test leaves nothing
+	// running or leaked; the exit status here is not what is under test.
+	_ = cmd.Wait()
+
+	if err == nil {
+		t.Fatalf("Wait() error = nil, want a non-zero exit code error")
+	}
+	var coder exitCoder
+	if !errors.As(err, &coder) {
+		t.Fatalf("Wait() error = %v (%T), want one satisfying exitCoder", err, err)
+	}
+	if coder.ExitCode() != 3 {
+		t.Errorf("ExitCode() = %d, want 3", coder.ExitCode())
+	}
+}
+
+// TestElevatedWaiterCancelAbandonsWaitWithoutKillingProcess proves Cancel stops
+// an in-flight Wait via errWaitAbandoned while leaving the process running —
+// the contract processWaiter.Cancel documents (manager.go) and the one F1/F2
+// exist to make race-free.
+func TestElevatedWaiterCancelAbandonsWaitWithoutKillingProcess(t *testing.T) {
+	cmd := exec.Command("cmd", "/c", "timeout", "/t", "30", "/nobreak")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	// Always terminate the long-lived child, regardless of test outcome.
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}()
+
+	w := newTestWaiter(t, cmd)
+
+	// An independent handle to check liveness after Cancel. w's own handle is
+	// closed by Wait/Cancel by the time this runs, so it cannot be reused for
+	// the assertion below.
+	livenessHandle, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION, false, uint32(cmd.Process.Pid))
+	if err != nil {
+		t.Fatalf("OpenProcess(%d) for liveness check error = %v", cmd.Process.Pid, err)
+	}
+	defer windows.CloseHandle(livenessHandle)
+
+	waitErrCh := make(chan error, 1)
+	go func() {
+		waitErrCh <- w.Wait()
+	}()
+
+	// Give Wait a moment to actually enter WaitForMultipleObjects before
+	// cancelling, so this exercises the "waiting" branch of Cancel rather than
+	// racing to the "no Wait in flight" branch.
+	time.Sleep(50 * time.Millisecond)
+	w.Cancel()
+
+	select {
+	case err := <-waitErrCh:
+		if !errors.Is(err, errWaitAbandoned) {
+			t.Fatalf("Wait() error = %v, want errWaitAbandoned", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Wait() did not return after Cancel()")
+	}
+
+	var exitCode uint32
+	if err := windows.GetExitCodeProcess(livenessHandle, &exitCode); err != nil {
+		t.Fatalf("GetExitCodeProcess error = %v", err)
+	}
+	const stillActive = 259
+	if exitCode != stillActive {
+		t.Fatalf("child process exit code = %d, want STILL_ACTIVE (%d); Cancel must not affect the process", exitCode, stillActive)
 	}
 }
