@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import { Button } from "@/components/ui/button";
 import { Events, Window } from "@wailsio/runtime";
 import { Plus, RefreshCw } from "lucide-react";
-import { HandleWindowClose, GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState, UpdateWindowVisibility } from '../bindings/github.com/Chronicle20/atlas-tray/app';
+import { GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState, UpdateWindowVisibility } from '../bindings/github.com/Chronicle20/atlas-tray/app';
 import { Config, Installation } from '../bindings/github.com/Chronicle20/atlas-tray/config/models';
 import { RegionSection } from './components/RegionSection';
 import { AddEntryDialog } from './components/AddEntryDialog';
@@ -29,21 +29,10 @@ function App() {
     installation: Installation;
   } | null>(null);
 
-  useEffect(() => {
-    // Handle window closing event to implement minimize-to-tray behavior
-    const unregister = Events.On("common:WindowClosing", async () => {
-      try {
-        const shouldClose = await HandleWindowClose();
-        console.log(`Window close handling result: ${shouldClose}`);
-        // The backend will handle the actual minimize-to-tray logic
-        // If shouldClose is false, the window will be hidden instead of closed
-      } catch (error) {
-        console.error('Error handling window close:', error);
-      }
-    });
-
-    return unregister;
-  }, []);
+  // Minimize-to-tray is handled in Go, by a hook on Common.WindowClosing
+  // registered in main.go. It cannot be done from here: a frontend listener is
+  // dispatched in parallel with Wails' own window-destroy listener, so by the
+  // time HandleWindowClose resolves the window is already gone.
 
   useEffect(() => {
     // Handle window visibility changes to track window state

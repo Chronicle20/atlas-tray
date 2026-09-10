@@ -56,11 +56,6 @@ func main() {
 		URL:              "/",
 	})
 
-	// Note: Window close handling will be implemented via frontend event listener
-	// calling the HandleWindowClose service method. With
-	// Windows.DisableQuitOnLastWindowClosed set to true, the app continues
-	// running in the background when the window is closed.
-
 	// Initialize system tray manager
 	trayManager := tray.NewTrayManager(app, mainWindow)
 	trayErr := trayManager.Initialize()
@@ -101,6 +96,29 @@ func main() {
 	})
 
 	log.Println("Tray manager connected to app service with visibility tracking")
+
+	// Turn the close button into "minimise to tray".
+	//
+	// This must be a hook, not a listener. Wails registers its own listener on
+	// Common.WindowClosing that destroys the window
+	// (webview_window.go:281-286), and HandleWindowEvent
+	// (webview_window.go:833-859) runs every hook first, aborting the whole
+	// listener set the moment one cancels the event; listeners themselves each
+	// run in their own goroutine and cannot stop anything. That is why the
+	// frontend's Events.On("common:WindowClosing") handler never worked: it was
+	// dispatched alongside the destroy listener, and the bool it awaited from
+	// HandleWindowClose had nowhere to go.
+	//
+	// With no tray the close is allowed through - cancelling it would leave a
+	// window the user cannot dismiss and no icon to restore it from.
+	mainWindow.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		if trayErr != nil {
+			return
+		}
+		if !appService.HandleWindowClose() {
+			e.Cancel()
+		}
+	})
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()
