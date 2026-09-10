@@ -1,0 +1,71 @@
+{
+  "scope": ["icons", "launcher", "app.go"],
+  "date": "2026-09-10",
+  "host": "linux",
+  "build": "pass",
+  "testsPassed": 4,
+  "testsFailed": 0,
+  "overallStatus": "pass",
+  "packages": [
+    {
+      "name": "icons",
+      "checks": [
+        {"id": "GO-01", "name": "Windows-only code is build-tagged", "status": "pass", "evidence": "icons/extractor_windows.go:1,10-11; no syscall/unsafe in extractor.go, scale.go, extractor_other.go"},
+        {"id": "GO-02", "name": "Non-Windows stub exists", "status": "pass", "evidence": "icons/extractor_other.go:1"},
+        {"id": "GO-03", "name": "Stub signatures match", "status": "pass", "evidence": "icons/extractor_windows.go:62 vs icons/extractor_other.go:14"},
+        {"id": "GO-04", "name": "Stubs return errors, not fake success", "status": "pass", "evidence": "icons/extractor_other.go:15; asserted icons/extractor_test.go:199-217"},
+        {"id": "GO-05", "name": "No runtime OS check where a tag belongs", "status": "pass", "evidence": "runtime.GOOS only at icons/extractor_test.go:202,496 as test skips"},
+        {"id": "GO-C1", "name": "Schema change bumps version constant", "status": "n/a", "evidence": "config/ diff empty against afb6a61 — no on-disk shape change"},
+        {"id": "GO-V1", "name": "Frontend input validated before use", "status": "pass", "evidence": "icons/extractor.go:238-239 digest-only filename; regex assert icons/extractor_test.go:364-370"},
+        {"id": "GO-G1", "name": "Errors wrapped with %w", "status": "pass", "evidence": "icons/extractor.go:72,75,101,312,320,352,355"},
+        {"id": "GO-G2", "name": "No panic reachable from a callback", "status": "warn", "evidence": "icons/extractor.go:307 panics on nil seam; unreachable by construction (launcher/manager.go:163, icons/extractor.go:58)"},
+        {"id": "GO-G4", "name": "Table-driven tests added", "status": "pass", "evidence": "icons/extractor_test.go:610-648; icons/extractor_windows_test.go:89-125"},
+        {"id": "GO-G5", "name": "Filesystem tests use t.TempDir()", "status": "pass", "evidence": "icons/extractor_test.go:62,238,324,430,500,631,676"},
+        {"id": "GO-15", "name": "No isolation-only tests", "status": "pass", "evidence": "combined and per-package runs both green"},
+        {"id": "GO-G6", "name": "gofmt clean", "status": "pass", "evidence": "gofmt -l icons launcher app.go -> no output"}
+      ]
+    },
+    {
+      "name": "launcher",
+      "checks": [
+        {"id": "GO-01", "name": "Windows-only code is build-tagged", "status": "n/a", "evidence": "diff touches only launcher/manager.go:557-582, no platform code"},
+        {"id": "GO-V4", "name": "Arguments parsed, not shelled", "status": "pass", "evidence": "launcher/manager.go:554 parseArguments unchanged; no new exec.Command"},
+        {"id": "GO-V5", "name": "Launch errors are typed", "status": "n/a", "evidence": "no new launch failure path; launcher/manager.go:577 is an icon error"},
+        {"id": "GO-V6", "name": "No orphaned processes", "status": "n/a", "evidence": "no tracking change; launcher/icon_test.go:20,56 shut the manager down"},
+        {"id": "GO-C9", "name": "Index methods bounds-check", "status": "pass", "evidence": "launcher/manager.go:566-572; table at launcher/icon_test.go:22-46"},
+        {"id": "GO-G1", "name": "Errors wrapped with %w", "status": "pass", "evidence": "launcher/manager.go:577"},
+        {"id": "GO-G4", "name": "Table-driven tests added", "status": "pass", "evidence": "launcher/icon_test.go:22-46"},
+        {"id": "GO-G5", "name": "Filesystem tests use t.TempDir()", "status": "pass", "evidence": "launcher/icon_test.go writes nothing; both cases fail before any cache write"}
+      ]
+    },
+    {
+      "name": "app.go",
+      "checks": [
+        {"id": "GO-B1", "name": "Bound methods nil-check their manager", "status": "pass", "evidence": "app.go:366-368"},
+        {"id": "GO-B2", "name": "Getters return usable zero values", "status": "n/a", "evidence": "returns (string, error); no map/slice return added or changed"},
+        {"id": "GO-B3", "name": "No business logic in app.go", "status": "pass", "evidence": "app.go:365-371 is nil-check plus one delegation"},
+        {"id": "GO-B4", "name": "Signatures are marshallable", "status": "pass", "evidence": "app.go:365 (string, int) -> (string, error)"},
+        {"id": "GO-B5", "name": "Bound signature changes are frontend-consistent", "status": "pass", "evidence": "frontend/src/hooks/useInstallationIcon.ts:2,36; no remaining GetInstallationIconPath reference outside gitignored bindings"},
+        {"id": "GO-B6", "name": "Errors are user-readable", "status": "pass", "evidence": "app.go:367; launcher/manager.go:577; icons/extractor.go:312"},
+        {"id": "GO-B7", "name": "OnStartup degrades rather than aborts", "status": "pass", "evidence": "app.go:58-106 (return nil at :105); assert at app.go:34; unchanged by this diff"},
+        {"id": "GO-B8", "name": "OnShutdown is defensive", "status": "pass", "evidence": "app.go:116-140 nil-checks all three managers; assert at app.go:35; unchanged by this diff"}
+      ]
+    }
+  ],
+  "unverifiable": [
+    "ExtractIconExW primary-icon selection — icons/extractor_windows.go:76-103, requires Windows",
+    "ICONINFO/BITMAP struct layout correctness — icons/extractor_windows.go:34-51, requires Windows",
+    "GDI handle release on every path — icons/extractor_windows.go:87,90,123,126, requires Windows",
+    "Bottom-up row order, bmWidthBytes stride, BGRA->RGBA channel order — icons/extractor_windows.go:171-211",
+    "Straight-to-premultiplied conversion and premultiply() — icons/extractor_windows.go:208-211,252-254, Linux-untestable by design",
+    "AND-mask fallback for sub-32-bpp icons — icons/extractor_windows.go:149-161,274-287",
+    "All of icons/extractor_windows_test.go — compiles under GOOS=windows, did not run",
+    "Data URL actually rendering in WebView2"
+  ],
+  "blocking": [],
+  "nonBlocking": [
+    "GO-G2: icons/extractor.go:307 panics on a nil platform seam, on a path reachable from the bound method app.go:365 (unreachable by construction today)",
+    "icons/extractor.go:270 discards the Close error on the cache write path, so a late-failing write reports success and prunes the previously good entry (self-heals on next read via icons/extractor.go:341-348)",
+    "icons/extractor.go:341-348, the one deliberate error-swallowing branch, has no test writing a corrupt entry at the exact cacheFileName; the neighbouring wrong-size branch is covered at icons/extractor_test.go:689-729"
+  ]
+}
