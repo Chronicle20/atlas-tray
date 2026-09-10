@@ -18,6 +18,7 @@ function App() {
   // Whether atlas-tray itself is running elevated. A process's elevation cannot
   // change while it runs, so this is read once at startup.
   const [isElevated, setIsElevated] = useState(true);
+  const [restartingAsAdmin, setRestartingAsAdmin] = useState(false);
   const { toast } = useToast();
   
   // Dialog states
@@ -114,7 +115,19 @@ function App() {
     IsElevated()
       .then(setIsElevated)
       .catch((err) => {
+        const errorMessage = err instanceof Error ? err.message : 'Failed to determine elevation state';
+        toast({
+          variant: "destructive",
+          title: "Elevation Check Failed",
+          description: errorMessage,
+        });
         console.error('Could not determine elevation state:', err);
+        // Degrade to offering the restart-as-admin action rather than hiding
+        // it: RestartAsAdministrator is a documented no-op when already
+        // elevated, so showing it to an elevated user is harmless, but
+        // hiding it from an unelevated user with a failed probe removes
+        // their only path to elevation.
+        setIsElevated(false);
       });
   }, []);
 
@@ -193,6 +206,7 @@ function App() {
   };
 
   const handleRestartAsAdministrator = async () => {
+    setRestartingAsAdmin(true);
     try {
       // Resolving means either this process is exiting or the user declined —
       // both of which are silent. Only a rejection is worth reporting.
@@ -205,6 +219,11 @@ function App() {
         description: errorMessage,
       });
       console.error('Restart as administrator error:', err);
+    } finally {
+      // Not reached on the success path when the process is exiting — that's
+      // fine. On decline or error the app keeps running, so the flag must
+      // clear here or the button would stay disabled forever.
+      setRestartingAsAdmin(false);
     }
   };
 
@@ -342,6 +361,7 @@ function App() {
               onClick={handleRestartAsAdministrator}
               variant="outline"
               size="sm"
+              disabled={restartingAsAdmin}
               className="flex items-center gap-2"
               title="Restart atlas-tray with administrator rights"
               aria-label="Restart as administrator"
