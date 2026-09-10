@@ -1,0 +1,222 @@
+name: Main Build and Release
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [created]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  APP_NAME: atlas-tray
+  GO_VERSION: '1.24'
+  NODE_VERSION: '20'
+
+jobs:
+  build:
+    name: Build Production Executables
+    runs-on: windows-latest
+    
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0  # Get full history for version info
+      
+    - name: Setup Go
+      uses: actions/setup-go@v7
+      with:
+        go-version: ${{ env.GO_VERSION }}
+        cache: true
+        cache-dependency-path: go.sum
+        
+    - name: Setup Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+        cache: 'npm'
+        cache-dependency-path: frontend/package-lock.json
+        
+    - name: Install Task
+      uses: arduino/setup-task@v3
+      with:
+        version: 3.x
+        repo-token: ${{ secrets.GITHUB_TOKEN }}
+        
+    - name: Install Wails
+      run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-alpha.24
+      
+    - name: Verify Go modules
+      run: go mod tidy && go mod verify
+      
+    - name: Install frontend dependencies
+      working-directory: frontend
+      run: npm ci
+      
+    - name: Build frontend
+      working-directory: frontend
+      run: npm run build
+      
+    - name: Build production executable
+      run: task build
+      env:
+        PRODUCTION: 'true'
+        ARCH: ${{ matrix.arch }}
+      
+    - name: Create version info
+      shell: pwsh
+      run: |
+        $version = "0.1.0"
+        if ($env:GITHUB_REF -like "refs/tags/*") {
+          $version = $env:GITHUB_REF -replace "refs/tags/", ""
+        } elseif ($env:GITHUB_SHA) {
+          $shortSha = $env:GITHUB_SHA.Substring(0, 7)
+          $version = "$version-$shortSha"
+        }
+        echo "VERSION=$version" >> $env:GITHUB_ENV
+        echo "ARTIFACT_NAME=${{ env.APP_NAME }}-windows-${{ matrix.arch }}-$version" >> $env:GITHUB_ENV
+      
+    - name: Package artifacts
+      shell: pwsh
+      run: |
+        $binDir = "bin"
+        $artifactDir = "artifacts"
+        $executableName = "${{ env.APP_NAME }}.exe"
+        
+        # Create artifacts directory
+        New-Item -ItemType Directory -Force -Path $artifactDir
+        
+        # Copy executable
+        Copy-Item "$binDir/$executableName" "$artifactDir/$executableName"
+        
+        # Create README for the release
+        @"
+        # MapleStory Launcher v${{ env.VERSION }}
+        
+        ## Installation
+        1. Download the appropriate executable for your system architecture
+        2. Run the executable to start the MapleStory Launcher
+        3. The application will minimize to your system tray
+        
+        ## Architecture
+        - **amd64**: For standard 64-bit Intel/AMD processors
+        - **arm64**: For ARM64 processors (newer Windows devices)
+        
+        ## First Run
+        On first run, the application will:
+        - Create configuration directories at `%APPDATA%/MapleLauncher/`
+        - Initialize default settings
+        - Display the main launcher window
+        
+        ## Support
+        For issues and support, please visit: https://github.com/Chronicle20/atlas-tray/issues
+        "@ | Out-File -FilePath "$artifactDir/README.txt" -Encoding UTF8
+        
+        # Create a ZIP archive
+        Compress-Archive -Path "$artifactDir/*" -DestinationPath "${{ env.ARTIFACT_NAME }}.zip"
+      
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ env.ARTIFACT_NAME }}
+        path: ${{ env.ARTIFACT_NAME }}.zip
+        retention-days: 90
+        
+  create-release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      with:
+        fetch-depth: 0
+        
+    - name: Generate version and release info
+      id: release_info
+      run: |
+        # Generate version based on commit
+        VERSION="0.1.0-$(echo $GITHUB_SHA | cut -c1-7)"
+        RELEASE_NAME="MapleStory Launcher v$VERSION"
+        TAG_NAME="v$VERSION"
+        
+        echo "version=$VERSION" >> $GITHUB_OUTPUT
+        echo "release_name=$RELEASE_NAME" >> $GITHUB_OUTPUT
+        echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+        
+        # Generate release notes
+        cat > release_notes.md << EOF
+        # MapleStory Launcher v$VERSION
+        
+        This is an automated build from the main branch.
+        
+        ## What's New
+        - Latest improvements and bug fixes from the main branch
+        
+        ## Download
+        Choose the appropriate version for your system:
+        - **Windows (x64)**: For standard 64-bit Intel/AMD processors
+        - **Windows (ARM64)**: For ARM64 processors
+        
+        ## Installation
+        1. Download the ZIP file for your architecture
+        2. Extract the contents to a folder of your choice
+        3. Run the executable to start the application
+        4. The launcher will appear in your system tray
+        
+        ## System Requirements
+        - Windows 10 version 1903 or later
+        - WebView2 runtime (automatically installed if needed)
+        
+        **Build Information:**
+        - Commit: $GITHUB_SHA
+        - Build Date: $(date -u +"%Y-%m-%d %H:%M:%S UTC")
+        EOF
+        
+        echo "Generated release notes for $RELEASE_NAME"
+        
+    - name: Download all artifacts
+      uses: actions/download-artifact@v8
+      with:
+        path: artifacts
+        
+    - name: Create Release
+      uses: softprops/action-gh-release@v2
+      with:
+        tag_name: ${{ steps.release_info.outputs.tag_name }}
+        name: ${{ steps.release_info.outputs.release_name }}
+        body_path: release_notes.md
+        files: artifacts/**/*.zip
+        draft: false
+        prerelease: true
+        make_latest: true
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish-tagged-release:
+    name: Publish Tagged Release
+    needs: build  
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release' && github.event.action == 'created'
+    
+    steps:
+    - name: Download all artifacts
+      uses: actions/download-artifact@v8
+      with:
+        path: artifacts
+        
+    - name: Upload Release Assets
+      uses: softprops/action-gh-release@v2
+      with:
+        files: artifacts/**/*.zip
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

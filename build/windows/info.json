@@ -1,0 +1,15 @@
+{
+	"fixed": {
+		"file_version": "0.1.0"
+	},
+	"info": {
+		"0000": {
+			"ProductVersion": "0.1.0",
+			"CompanyName": "Chronicle20",
+			"FileDescription": "A desktop application for managing multiple MapleStory installations through a unified tray interface",
+			"LegalCopyright": "(c) 2025, Chronicle20",
+			"ProductName": "MapleStory Launcher",
+			"Comments": "MapleStory Launcher - Region-segmented game installation manager"
+		}
+	}
+}

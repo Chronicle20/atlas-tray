@@ -1,0 +1,78 @@
+# This file contains the configuration for this project.
+# When you update `info` or `fileAssociations`, run `wails3 task common:update:build-assets` to update the assets.
+# Note that this will overwrite any changes you have made to the assets.
+version: '3'
+
+# This information is used to generate the build assets.
+info:
+  companyName: "Chronicle20" # The name of the company
+  productName: "MapleStory Launcher" # The name of the application
+  productIdentifier: "com.chronicle20.atlas-tray" # The unique product identifier
+  description: "A desktop application for managing multiple MapleStory installations through a unified tray interface" # The application description
+  copyright: "(c) 2025, Chronicle20" # Copyright text
+  comments: "MapleStory Launcher - Region-segmented game installation manager" # Comments
+  version: "0.1.0" # The application version
+
+# Dev mode configuration
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir:
+      - .git
+      - node_modules
+      - frontend
+      - bin
+    file:
+      - .DS_Store
+      - .gitignore
+      - .gitkeep
+    watched_extension:
+      - "*.go"
+    git_ignore: true
+  executes:
+    - cmd: wails3 task common:install:frontend:deps
+      type: once
+    - cmd: wails3 task common:dev:frontend
+      type: background
+    - cmd: go mod tidy
+      type: blocking
+    - cmd: wails3 task build
+      type: blocking
+    - cmd: wails3 task run
+      type: primary
+
+# Production build configuration
+production:
+  # Frontend build optimizations
+  frontend:
+    minify: true
+    tree_shaking: true
+    code_splitting: true
+    compress_assets: true
+  
+  # Backend build optimizations  
+  backend:
+    optimize_size: true
+    strip_debug: true
+    enable_upx: false  # Disable UPX compression by default for compatibility
+
+# File Associations
+# More information at: https://v3.wails.io/noit/done/yet
+fileAssociations:
+#  - ext: wails
+#    name: Wails
+#    description: Wails Application File
+#    iconName: wailsFileIcon
+#    role: Editor
+#  - ext: jpg
+#    name: JPEG
+#    description: Image File
+#    iconName: jpegFileIcon
+#    role: Editor
+#    mimeType: image/jpeg  # (optional)
+
+# Other data
+other:
+  - name: My Other Data

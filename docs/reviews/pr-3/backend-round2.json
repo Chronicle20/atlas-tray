@@ -1,0 +1,117 @@
+{
+  "scope": ["app.go", "main.go", "assets.go", "assets_dev.go", "build_dev.go", "build_production.go", "config", "launcher", "tray", "icons", "validation"],
+  "date": "2026-09-09",
+  "host": "linux",
+  "build": "pass-for-testable-packages / blocked-for-root-and-tray",
+  "testsPassed": 87,
+  "testsFailed": 0,
+  "overallStatus": "needs-work",
+  "buildBlocked": {
+    "packages": [".", "tray"],
+    "reason": "pkg-config executable not found in $PATH (missing native toolchain, not a code defect)"
+  },
+  "hardChecks": [
+    {
+      "item": "MoveInstallation rewrite",
+      "result": "confirmed fixed",
+      "evidence": "config/models.go:132-160, exhaustive test config/models_test.go:211-245 covers n=2..6 against reference implementation"
+    },
+    {
+      "item": "ConfigManager/SettingsManager mutex re-entrancy",
+      "result": "no deadlock found",
+      "evidence": "config/config.go:524-553 UpdateConfigSafely calls only *Locked helpers while holding cm.mu.Lock(); config/settings.go same pattern"
+    },
+    {
+      "item": "GetConfig deep copy / mutation-through-getter",
+      "result": "confirmed no remaining dependency",
+      "evidence": "config/config.go:216-221 clone(); all callers (app.go:84,160,337) are read-only downstream"
+    },
+    {
+      "item": "launcher exec.Command switch and goroutine deletion",
+      "result": "no orphaned processes; termination detection intact",
+      "evidence": "launcher/manager.go:176,391-417,807-865; launcher/shutdown_test.go passes",
+      "note": "dead code: launcher/manager.go:284-317 monitorProcess is unused, superseded by monitorProcessWithEarlyFailureDetection"
+    }
+  ],
+  "packages": [
+    {
+      "name": "platform-and-build-tags",
+      "checks": [
+        {"id": "GO-01", "name": "Windows-only code is build-tagged", "status": "pass", "evidence": "no windows-only file in the diff; launcher/manager.go's syscall usage compiles cross-platform (verified by passing build/tests on Linux)"},
+        {"id": "GO-02", "name": "Non-Windows stub exists", "status": "n/a", "evidence": "no _windows.go/_other.go pair exists in the diff"},
+        {"id": "GO-03", "name": "Stub signatures match", "status": "n/a", "evidence": "no platform pair exists"},
+        {"id": "GO-04", "name": "Stubs return errors not fake success", "status": "n/a", "evidence": "no build-tag stub exists; icons/extractor.go:198-219 fake-success placeholder is the known-deferred icon-extraction stub, out of scope"},
+        {"id": "GO-05", "name": "No runtime OS check where a tag belongs", "status": "fail", "evidence": "launcher/manager.go:197 if runtime.GOOS == \"windows\" guards cmd.SysProcAttr assignment"}
+      ]
+    },
+    {
+      "name": "app.go (binding surface)",
+      "checks": [
+        {"id": "GO-B1", "name": "Bound methods nil-check their manager", "status": "pass", "evidence": "app.go:130,143,157,165,175,185,195-196,216,222-223,230,237,246,268,285,294,303,320,352-353,363-364,397-398,413-414,429-430,439-440,448-449,457-458,498-499,551-552,636-637,694-695,760-761"},
+        {"id": "GO-B2", "name": "Getters return usable zero values", "status": "pass", "evidence": "app.go:158,286,295,449 return make(...); app.go:131 returns config.DefaultSettings()"},
+        {"id": "GO-B3", "name": "No business logic in app.go", "status": "fail", "evidence": "app.go:473-486,506-523,578-596,666-672,734-738 inline duplicate/bounds/existence checks instead of delegating"},
+        {"id": "GO-B4", "name": "Signatures are marshallable", "status": "fail", "evidence": "app.go:284,293,447 return map[string]*launcher.Process; launcher.Process (launcher/manager.go:36-47) embeds Cmd *exec.Cmd, no JSON tags"},
+        {"id": "GO-B5", "name": "Bound signature changes are frontend-consistent", "status": "pass", "evidence": "frontend/src never calls GetRunningProcesses/GetAllProcesses/GetFailedProcesses (grep returned no matches), so the GO-B4 defect is latent, not a live breakage"},
+        {"id": "GO-B6", "name": "Errors are user-readable", "status": "pass", "evidence": "spot-checked messages e.g. app.go:172 are actionable prose, no leaked Go internals observed"},
+        {"id": "GO-B7", "name": "OnStartup degrades rather than aborts", "status": "pass", "evidence": "app.go:41-90, all failures logged and startup continues, always returns nil"},
+        {"id": "GO-B8", "name": "OnShutdown is defensive", "status": "pass", "evidence": "app.go:94-126 nil-checks settingsManager, configManager, trayManager, installationManager individually"}
+      ]
+    },
+    {
+      "name": "config",
+      "checks": [
+        {"id": "GO-C1", "name": "Schema change bumps version constant", "status": "n/a", "evidence": "CurrentConfigVersion/CurrentSettingsVersion unchanged at 1 (config/models.go:5-6), no on-disk shape change this round"},
+        {"id": "GO-C2", "name": "Migration step added", "status": "n/a", "evidence": "no new version to migrate to"},
+        {"id": "GO-C3", "name": "Migration tested from a fixture", "status": "n/a", "evidence": "existing legacy-to-v1 fixture tests unchanged and still pass"},
+        {"id": "GO-C4", "name": "Load does not overwrite unparseable config", "status": "pass", "evidence": "config/config.go:167-174 saveConfigLocked refuses when !cm.loaded and file exists; config/corrupt_config_test.go TestConfigManager_CorruptConfigIsNotOverwritten passes"},
+        {"id": "GO-C5", "name": "Directory created before write", "status": "pass", "evidence": "config/config.go:101,182; config/settings.go:39,95; icons/extractor.go:135,257"},
+        {"id": "GO-C6", "name": "User mutations persist immediately", "status": "pass", "evidence": "AddInstallation/UpdateInstallation/DeleteInstallation/ReorderInstallationsInRegion/RenameRegion all route through UpdateConfigSafely which saves before returning (config/config.go:546)"},
+        {"id": "GO-C7", "name": "Emptied region is deleted", "status": "pass", "evidence": "config/models.go:87-96"},
+        {"id": "GO-C8", "name": "Region order alphabetical, installation order preserved", "status": "pass", "evidence": "config/models.go:105-122 GetRegions sorts; MoveInstallation and other mutators never sort a region slice"},
+        {"id": "GO-C9", "name": "Index methods bounds-check", "status": "pass", "evidence": "config/models.go:88,100,139-143; config/models_test.go:247-278 TestMoveInstallationInvalid"}
+      ]
+    },
+    {
+      "name": "validation-and-launcher",
+      "checks": [
+        {"id": "GO-V1", "name": "Frontend input validated before use", "status": "pass", "evidence": "app.go:643,701,565 call validation package before mutation"},
+        {"id": "GO-V2", "name": "Config from disk validated on load", "status": "pass", "evidence": "config/config.go:130-147 loadConfigLocked validates after migration"},
+        {"id": "GO-V3", "name": "Validation accumulates errors", "status": "pass", "evidence": "validation/validation.go:26-52,73-98 ValidationResult/AddError accumulation pattern"},
+        {"id": "GO-V4", "name": "Arguments parsed, not shelled", "status": "pass", "evidence": "launcher/manager.go:176,180-184,479-533 exec.Command + parseArguments, no shell invocation found"},
+        {"id": "GO-V5", "name": "Launch errors are typed", "status": "pass", "evidence": "launcher/manager.go:59-81 LaunchError/LaunchErrorType; used at manager.go:168-170,204-207,274-277"},
+        {"id": "GO-V6", "name": "No orphaned processes", "status": "pass", "evidence": "launcher/manager.go:391-417 Shutdown logs and clears tracking without terminating; launcher/shutdown_test.go and race_test.go pass under -race"}
+      ]
+    },
+    {
+      "name": "general",
+      "checks": [
+        {"id": "GO-G1", "name": "Errors wrapped with %w", "status": "fail", "evidence": "app.go:370,377,388,404,420,851; icons/extractor.go:99,109,117,125,136,150,156,168,258,264,270,322,335; launcher/manager.go:182,559,585,656 all use %v instead of %w"},
+        {"id": "GO-G2", "name": "No panic reachable from a callback", "status": "fail", "evidence": "no recover() anywhere in the repo; tray/tray.go:53-55,61-64,70-75 unrecovered callbacks; launcher/manager.go:245 unrecovered goroutine"},
+        {"id": "GO-G3", "name": "Tray init failure is non-fatal", "status": "pass", "evidence": "main.go:64-67 falls back to mainWindow.Show()"},
+        {"id": "GO-G4", "name": "Table-driven tests added", "status": "pass", "evidence": "config/models_test.go:211-245,247-278; validation/validation_test.go; icons/extractor_test.go"},
+        {"id": "GO-G5", "name": "Filesystem tests use t.TempDir()", "status": "pass", "evidence": "predominant pattern; config/config_test.go, integration_test.go, migration_test.go, settings_test.go use os.MkdirTemp+os.RemoveAll instead (functionally isolated, stylistic deviation only)"},
+        {"id": "GO-15", "name": "No isolation-only tests", "status": "pass", "evidence": "all four packages pass individually and repeatably under -race (87/87); combined-run instability traced to sandbox scratch-dir churn by a concurrent process, not reproduced as a stable code-attributable failure"},
+        {"id": "GO-G6", "name": "gofmt clean", "status": "pass", "evidence": "gofmt -l . produced no output"}
+      ]
+    }
+  ],
+  "unverifiable": [
+    "tray/ package entirely unverified at runtime (cannot build: pkg-config missing); GO-G2 tray-callback finding is static-analysis only",
+    "root package (app.go+main.go as a running Wails app) cannot build on this host; app_test.go and first_run_test.go did not run",
+    "window show/hide, position/size restoration, tray icon rendering, click handling",
+    "actual launch of a Windows .exe and the SysProcAttr detachment path (launcher/manager.go:196-201)",
+    "win32 icon extraction (icons/extractor.go:198-219), tracked as a known-deferred stub"
+  ],
+  "blocking": [
+    "GO-B4: app.go:284,293,447 return map[string]*launcher.Process; launcher.Process (launcher/manager.go:36-47) embeds Cmd *exec.Cmd, non-marshallable, no JSON tags",
+    "GO-B3: business logic inline in app.go instead of delegated to owning package - app.go:473-486,506-523,578-596,666-672,734-738",
+    "GO-G1: %v used instead of %w when wrapping errors - app.go:370,377,388,404,420,851; icons/extractor.go:99,109,117,125,136,150,156,168,258,264,270,322,335; launcher/manager.go:182,559,585,656",
+    "GO-G2: no recover() anywhere in the codebase; unrecovered tray callbacks (tray/tray.go:53-55,61-64,70-75) and launcher monitor goroutine (launcher/manager.go:245)",
+    "GO-05: launcher/manager.go:197 runtime.GOOS check guards a platform-specific API call instead of a build tag"
+  ],
+  "nonBlocking": [
+    "Dead code: launcher/manager.go:284-317 monitorProcess is unused, superseded by monitorProcessWithEarlyFailureDetection",
+    "Stylistic: several config tests use os.MkdirTemp/os.RemoveAll instead of t.TempDir()",
+    "Combined multi-package go test run showed sandbox-attributable instability in this environment; re-confirm with a stable run before merge"
+  ]
+}

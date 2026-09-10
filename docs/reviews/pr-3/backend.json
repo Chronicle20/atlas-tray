@@ -1,0 +1,153 @@
+{
+  "scope": [
+    "app.go",
+    "main.go",
+    "assets.go",
+    "assets_dev.go",
+    "build_dev.go",
+    "build_production.go",
+    "config",
+    "launcher",
+    "tray",
+    "icons",
+    "validation"
+  ],
+  "date": "2026-09-09",
+  "host": "linux",
+  "build": "fail",
+  "testsPassed": 73,
+  "testsFailed": 0,
+  "testsNotRun": 2,
+  "overallStatus": "fail",
+  "packages": [
+    {
+      "name": "root (main.go, app.go, assets_dev.go)",
+      "checks": [
+        {
+          "id": "BUILD",
+          "name": "go build -tags=dev ./...",
+          "status": "fail",
+          "evidence": "assets_dev.go:10:12: pattern frontend/dist/placeholder.json: no matching files found; file deleted in commit 549a6b5 without updating the embed directive"
+        },
+        {
+          "id": "GO-B5",
+          "name": "Bindings regenerated and committed",
+          "status": "fail",
+          "evidence": "frontend/bindings/ does not exist in the working tree and is excluded by .gitignore, contradicting patterns-bindings.md's 'commit the output' instruction; app.go's entire bound surface has no committed generated bindings"
+        },
+        {
+          "id": "GO-B1..B4,B6..B8,GO-01..05,GO-C*,GO-V*,GO-G1..G5,G15",
+          "name": "Full mechanical checklist",
+          "status": "n/a",
+          "evidence": "not evaluated - build gate failed for a non-platform reason; audit protocol requires stopping before Phase 3 in this case"
+        }
+      ]
+    },
+    {
+      "name": "config",
+      "checks": [
+        {
+          "id": "TEST",
+          "name": "go test -tags=dev ./config/... -count=1",
+          "status": "pass",
+          "evidence": "28/28 subtests pass, 0.092s"
+        },
+        {
+          "id": "GO-C1..C9,GO-V1..V6,GO-G1..G6",
+          "name": "Full mechanical checklist",
+          "status": "n/a",
+          "evidence": "not evaluated - Phase 3 skipped per protocol after root-package build failure"
+        }
+      ]
+    },
+    {
+      "name": "launcher",
+      "checks": [
+        {
+          "id": "TEST",
+          "name": "go test -tags=dev ./launcher/... -count=1",
+          "status": "pass",
+          "evidence": "24/24 subtests pass, 14.222s"
+        },
+        {
+          "id": "GO-V4..V6,GO-G1..G6",
+          "name": "Full mechanical checklist",
+          "status": "n/a",
+          "evidence": "not evaluated - Phase 3 skipped per protocol"
+        }
+      ]
+    },
+    {
+      "name": "icons",
+      "checks": [
+        {
+          "id": "TEST",
+          "name": "go test -tags=dev ./icons/... -count=1",
+          "status": "pass",
+          "evidence": "11/11 subtests pass, 0.009s"
+        },
+        {
+          "id": "GO-01..05,GO-G1..G6",
+          "name": "Full mechanical checklist",
+          "status": "n/a",
+          "evidence": "not evaluated - Phase 3 skipped per protocol"
+        }
+      ]
+    },
+    {
+      "name": "validation",
+      "checks": [
+        {
+          "id": "TEST",
+          "name": "go test -tags=dev ./validation/... -count=1",
+          "status": "pass",
+          "evidence": "10/10 subtests pass, 0.004s"
+        },
+        {
+          "id": "GO-V1..V3,GO-G1..G6",
+          "name": "Full mechanical checklist",
+          "status": "n/a",
+          "evidence": "not evaluated - Phase 3 skipped per protocol"
+        }
+      ]
+    },
+    {
+      "name": "tray",
+      "checks": [
+        {
+          "id": "BUILD",
+          "name": "go build -tags=dev ./tray/...",
+          "status": "fail",
+          "evidence": "exec: \"pkg-config\" not found in $PATH (transitively via github.com/wailsapp/wails/v3/pkg/application imported at tray/tray.go:7); host-tooling gap, CI installs libgtk-3-dev/libwebkit2gtk-4.1-dev which this host lacks and cannot install without sudo"
+        },
+        {
+          "id": "GO-01..05,GO-G1..G3",
+          "name": "Full mechanical checklist",
+          "status": "n/a",
+          "evidence": "not evaluated - build did not succeed on this host (unverifiable, not necessarily broken)"
+        }
+      ]
+    },
+    {
+      "name": "repository-wide",
+      "checks": [
+        {
+          "id": "GO-G6",
+          "name": "gofmt clean",
+          "status": "pass",
+          "evidence": "gofmt -l . produced no output (exit 0)"
+        }
+      ]
+    }
+  ],
+  "unverifiable": [
+    "tray/ build and all tray/window/win32 behavior - missing pkg-config and GTK/webkit dev libraries on this host",
+    "icons win32 extraction and launcher real Windows process launches - only non-Windows-tagged unit tests ran",
+    "whether go build/test pass on windows-latest CI given the missing frontend/dist/placeholder.json - nothing in the repo or workflow recreates that file, so the failure is treated as real pending disproof on an actual CI run"
+  ],
+  "blocking": [
+    "BUILD: assets_dev.go:10 embeds frontend/dist/placeholder.json, deleted in commit 549a6b5 without updating the embed directive; go build -tags=dev ./... and go test -tags=dev ./... -count=1 both fail before any test in the root package runs",
+    "GO-B5: frontend/bindings/ is absent from the repo and gitignored, contradicting patterns-bindings.md's requirement to commit regenerated bindings whenever a bound method changes; app.go's entire new bound surface has no committed bindings to check for staleness"
+  ],
+  "nonBlocking": []
+}

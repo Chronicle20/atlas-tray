@@ -1,0 +1,394 @@
+import { useState, useEffect } from 'react'
+import { Button } from "@/components/ui/button";
+import { Events, Window } from "@wailsio/runtime";
+import { Plus, RefreshCw } from "lucide-react";
+import { GetConfig, LaunchInstallation, ReorderInstallationsInRegion, RenameRegion, UpdateWindowState, UpdateWindowVisibility } from '../bindings/github.com/Chronicle20/atlas-tray/app';
+import { Config, Installation } from '../bindings/github.com/Chronicle20/atlas-tray/config/models';
+import { RegionSection } from './components/RegionSection';
+import { AddEntryDialog } from './components/AddEntryDialog';
+import { EditEntryDialog } from './components/EditEntryDialog';
+import { DeleteEntryDialog } from './components/DeleteEntryDialog';
+import { Toaster } from "@/components/ui/toaster";
+import { useToast } from "@/hooks/use-toast";
+
+function App() {
+  const [config, setConfig] = useState<Config>({});
+  const [loading, setLoading] = useState(true);
+  const [launching, setLaunching] = useState<string | null>(null);
+  const { toast } = useToast();
+  
+  // Dialog states
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  
+  // Edit/Delete dialog data
+  const [editDialogData, setEditDialogData] = useState<{
+    region: string;
+    installationIndex: number;
+    installation: Installation;
+  } | null>(null);
+
+  // Minimize-to-tray is handled in Go, by a hook on Common.WindowClosing
+  // registered in main.go. It cannot be done from here: a frontend listener is
+  // dispatched in parallel with Wails' own window-destroy listener, so by the
+  // time HandleWindowClose resolves the window is already gone.
+
+  useEffect(() => {
+    // Handle window visibility changes to track window state
+    const unregisterShow = Events.On("common:WindowDidShow", async () => {
+      try {
+        console.log('Window shown - updating visibility state');
+        await UpdateWindowVisibility(true);
+      } catch (error) {
+        console.error('Error updating window visibility state (show):', error);
+      }
+    });
+
+    const unregisterHide = Events.On("common:WindowDidHide", async () => {
+      try {
+        console.log('Window hidden - updating visibility state');
+        await UpdateWindowVisibility(false);
+      } catch (error) {
+        console.error('Error updating window visibility state (hide):', error);
+      }
+    });
+
+    return () => {
+      unregisterShow();
+      unregisterHide();
+    };
+  }, []);
+
+  useEffect(() => {
+    // Handle window position and size changes to persist window state
+    let moveTimeout: NodeJS.Timeout;
+    let resizeTimeout: NodeJS.Timeout;
+
+    const saveWindowState = async () => {
+      try {
+        const position = await Window.Position();
+        const size = await Window.Size();
+        
+        console.log(`Saving window state: x=${position.x}, y=${position.y}, width=${size.width}, height=${size.height}`);
+        await UpdateWindowState(position.x, position.y, size.width, size.height);
+      } catch (error) {
+        console.error('Error saving window state:', error);
+      }
+    };
+
+    // Debounced save function to avoid excessive save calls during dragging/resizing
+    const debouncedSave = (timeout: NodeJS.Timeout | undefined, delay: number) => {
+      if (timeout) {
+        clearTimeout(timeout);
+      }
+      return setTimeout(saveWindowState, delay);
+    };
+
+    const unregisterMove = Events.On("common:WindowDidMove", async () => {
+      // Debounce to avoid saving too frequently during window dragging
+      moveTimeout = debouncedSave(moveTimeout, 500);
+    });
+
+    const unregisterResize = Events.On("common:WindowDidResize", async () => {
+      // Debounce to avoid saving too frequently during window resizing
+      resizeTimeout = debouncedSave(resizeTimeout, 500);
+    });
+
+    return () => {
+      // Clear any pending timeouts and unregister event listeners
+      if (moveTimeout) clearTimeout(moveTimeout);
+      if (resizeTimeout) clearTimeout(resizeTimeout);
+      unregisterMove();
+      unregisterResize();
+    };
+  }, []);
+
+  // Load configuration on component mount
+  useEffect(() => {
+    loadConfig();
+  }, []);
+
+  const loadConfig = async () => {
+    setLoading(true);
+    try {
+      const loadedConfig = await GetConfig();
+      setConfig(loadedConfig || {});
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to load configuration';
+      toast({
+        variant: "destructive",
+        title: "Configuration Error",
+        description: errorMessage,
+      });
+      console.error('Error loading configuration:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLaunch = async (region: string, installationIndex: number) => {
+    const launchKey = `${region}-${installationIndex}`;
+    setLaunching(launchKey);
+    
+    try {
+      console.log(`Launching installation ${installationIndex} from region ${region}`);
+      await LaunchInstallation(region, installationIndex);
+      console.log('Launch successful');
+      
+      // Show success notification
+      const installation = config[region]?.[installationIndex];
+      toast({
+        variant: "success",
+        title: "Launch Successful",
+        description: `${installation?.name || 'Installation'} has been launched successfully.`,
+      });
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to launch installation';
+      const installation = config[region]?.[installationIndex];
+      toast({
+        variant: "destructive",
+        title: "Launch Failed",
+        description: `Failed to launch ${installation?.name || 'installation'}: ${errorMessage}`,
+      });
+      console.error('Launch error:', err);
+    } finally {
+      setLaunching(null);
+    }
+  };
+
+  const handleAddInstallation = () => {
+    setAddDialogOpen(true);
+  };
+
+  const handleEdit = (region: string, installationIndex: number) => {
+    const installation = config[region]?.[installationIndex];
+    if (installation) {
+      setEditDialogData({
+        region,
+        installationIndex,
+        installation
+      });
+      setEditDialogOpen(true);
+    }
+  };
+
+  const handleDelete = (region: string, installationIndex: number) => {
+    const installation = config[region]?.[installationIndex];
+    if (installation) {
+      setEditDialogData({
+        region,
+        installationIndex,
+        installation
+      });
+      setDeleteDialogOpen(true);
+    }
+  };
+
+  const handleDialogSuccess = (operation?: 'add' | 'edit' | 'delete') => {
+    if (operation === 'add') {
+      toast({
+        variant: "success",
+        title: "Installation Added",
+        description: "The installation has been added successfully.",
+      });
+    } else if (operation === 'edit') {
+      toast({
+        variant: "success",
+        title: "Installation Updated",
+        description: "The installation has been updated successfully.",
+      });
+    } else if (operation === 'delete') {
+      toast({
+        variant: "success",
+        title: "Installation Deleted",
+        description: "The installation has been deleted successfully.",
+      });
+    }
+    
+    loadConfig(); // Reload configuration to reflect changes
+  };
+
+  const handleDialogError = (errorMessage: string) => {
+    toast({
+      variant: "destructive",
+      title: "Operation Failed",
+      description: errorMessage,
+    });
+  };
+
+  const handleReorder = async (region: string, fromIndex: number, toIndex: number) => {
+    try {
+      console.log(`Reordering in region ${region}: moving from index ${fromIndex} to ${toIndex}`);
+      await ReorderInstallationsInRegion(region, fromIndex, toIndex);
+      console.log('Reorder successful');
+      
+      // Reload configuration to reflect the changes
+      await loadConfig();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to reorder installations';
+      toast({
+        variant: "destructive",
+        title: "Reorder Failed",
+        description: errorMessage,
+      });
+      console.error('Reorder error:', err);
+      
+      // Reload config anyway to ensure UI is in sync
+      await loadConfig();
+    }
+  };
+
+  const handleRenameRegion = async (oldName: string, newName: string) => {
+    try {
+      console.log(`Renaming region from "${oldName}" to "${newName}"`);
+      await RenameRegion(oldName, newName);
+      console.log('Region rename successful');
+      
+      toast({
+        variant: "success",
+        title: "Region Renamed",
+        description: `Region "${oldName}" has been renamed to "${newName}".`,
+      });
+      
+      // Reload configuration to reflect the changes
+      await loadConfig();
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : 'Failed to rename region';
+      toast({
+        variant: "destructive",
+        title: "Rename Failed",
+        description: errorMessage,
+      });
+      console.error('Region rename error:', err);
+
+      // Reload config anyway to ensure UI is in sync
+      await loadConfig();
+
+      // Re-throw so the dialog stays open and keeps the user's input
+      throw err;
+    }
+  };
+
+  // Get sorted regions (alphabetically)
+  const sortedRegions = Object.keys(config).sort();
+  const hasInstallations = sortedRegions.length > 0;
+
+  return (
+    <div className="min-h-screen bg-background p-6">
+      <header className="flex items-center justify-between mb-8">
+        <div className="flex items-center gap-4">
+          <img src="/wails.png" className="h-12 w-12" alt="MapleStory Launcher"/>
+          <div>
+            <h1 className="text-2xl font-bold text-foreground">MapleStory Launcher</h1>
+            <p className="text-sm text-muted-foreground">Manage your MapleStory installations</p>
+          </div>
+        </div>
+        
+        <div className="flex items-center gap-2">
+          <Button 
+            onClick={loadConfig} 
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            className="flex items-center gap-2"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+          <Button 
+            onClick={handleAddInstallation} 
+            className="flex items-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            Add Installation
+          </Button>
+        </div>
+      </header>
+
+
+      {/* Loading state */}
+      {loading && (
+        <div className="text-center py-12">
+          <RefreshCw className="w-8 h-8 animate-spin mx-auto text-muted-foreground mb-2" />
+          <p className="text-muted-foreground">Loading configuration...</p>
+        </div>
+      )}
+
+      {/* Main content */}
+      {!loading && (
+        <>
+          {hasInstallations ? (
+            <div className="space-y-4">
+              {sortedRegions.map((region) => (
+                <RegionSection
+                  key={region}
+                  region={region}
+                  installations={config[region] || []}
+                  onLaunch={handleLaunch}
+                  onEdit={handleEdit}
+                  onDelete={handleDelete}
+                  onReorder={handleReorder}
+                  onRenameRegion={handleRenameRegion}
+                  existingRegions={sortedRegions}
+                  launching={launching}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="text-center mt-12">
+              <div className="text-muted-foreground mb-6">
+                <p className="text-lg mb-2">No MapleStory installations configured.</p>
+                <p>Get started by adding your first installation.</p>
+              </div>
+              <Button 
+                onClick={handleAddInstallation}
+                size="lg"
+                className="flex items-center gap-2"
+              >
+                <Plus className="w-5 h-5" />
+                Add Your First Installation
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Dialogs */}
+      <AddEntryDialog
+        open={addDialogOpen}
+        onOpenChange={setAddDialogOpen}
+        onSuccess={() => handleDialogSuccess('add')}
+        onError={handleDialogError}
+        existingRegions={sortedRegions}
+        installations={config}
+      />
+
+      <EditEntryDialog
+        open={editDialogOpen}
+        onOpenChange={setEditDialogOpen}
+        onSuccess={() => handleDialogSuccess('edit')}
+        onError={handleDialogError}
+        existingRegions={sortedRegions}
+        region={editDialogData?.region || ''}
+        installationIndex={editDialogData?.installationIndex || 0}
+        installation={editDialogData?.installation || null}
+        installations={config}
+      />
+
+      <DeleteEntryDialog
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+        onSuccess={() => handleDialogSuccess('delete')}
+        onError={handleDialogError}
+        region={editDialogData?.region || ''}
+        installationIndex={editDialogData?.installationIndex || 0}
+        installation={editDialogData?.installation || null}
+      />
+      
+      <Toaster />
+    </div>
+  )
+}
+
+export default App

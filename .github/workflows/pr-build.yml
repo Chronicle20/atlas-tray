@@ -1,0 +1,149 @@
+name: Pull Request Build
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and Test
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      
+    - name: Setup Go
+      uses: actions/setup-go@v7
+      with:
+        go-version: '1.24'
+        cache: true
+        cache-dependency-path: go.sum
+        
+    - name: Setup Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: '20'
+        cache: 'npm'
+        cache-dependency-path: frontend/package-lock.json
+        
+    - name: Install Task
+      uses: arduino/setup-task@v3
+      with:
+        version: 3.x
+        repo-token: ${{ secrets.GITHUB_TOKEN }}
+        
+    - name: Install Wails
+      run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-alpha.24
+      
+    - name: Verify Go modules
+      run: go mod tidy && go mod verify
+      
+    - name: Generate Wails bindings
+      run: wails3 generate bindings
+      
+    - name: Install frontend dependencies
+      working-directory: frontend
+      run: npm ci
+      
+    - name: Run Go tests
+      run: |
+        # Run tests sequentially to avoid parallel execution issues
+        go test -tags=dev -v . -count=1
+        go test -tags=dev -v ./config/ -count=1
+        go test -tags=dev -v ./icons/ -count=1
+        go test -tags=dev -v ./launcher/ -count=1
+        go test -tags=dev -v ./tray/ -count=1
+        go test -tags=dev -v ./validation/ -count=1
+      env:
+        TMPDIR: ${{ runner.temp }}
+        GOTMPDIR: ${{ runner.temp }}
+      
+    - name: Build frontend
+      working-directory: frontend
+      run: npm run build
+      
+    - name: Build application
+      run: task build
+      
+    - name: Upload build artifacts
+      uses: actions/upload-artifact@v7
+      if: success()
+      with:
+        name: atlas-tray-pr-${{ github.event.number }}
+        path: bin/
+        retention-days: 7
+        
+  lint:
+    name: Lint and Format
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
+      
+    - name: Install Linux dependencies for Wails
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      
+    - name: Setup Go
+      uses: actions/setup-go@v7
+      with:
+        go-version: '1.24'
+        cache: true
+        cache-dependency-path: go.sum
+        
+    - name: Setup Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: '20'
+        cache: 'npm'
+        cache-dependency-path: frontend/package-lock.json
+        
+    - name: Download Go modules
+      run: go mod download
+      
+    - name: Install Wails
+      run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.0.0-alpha.24
+      
+    - name: Generate Wails bindings
+      run: wails3 generate bindings
+      
+    - name: Install frontend dependencies
+      working-directory: frontend
+      run: npm ci
+      
+    - name: Build frontend for linting
+      working-directory: frontend
+      run: npm run build
+      
+    - name: Run Go fmt check
+      run: |
+        if [ "$(gofmt -s -l . | grep -v vendor | grep -v frontend | wc -l)" -gt 0 ]; then
+          echo "The following files need formatting:"
+          gofmt -s -l . | grep -v vendor | grep -v frontend
+          exit 1
+        fi
+      
+    - name: Run Go vet
+      run: |
+        # Run go vet with platform-specific tags
+        if [[ "$RUNNER_OS" == "Linux" ]]; then
+          go vet -tags linux ./...
+        elif [[ "$RUNNER_OS" == "Windows" ]]; then
+          go vet -tags windows ./...
+        elif [[ "$RUNNER_OS" == "macOS" ]]; then
+          go vet -tags darwin ./...
+        else
+          go vet ./...
+        fi
+        
+    - name: Validate frontend code
+      working-directory: frontend
+      run: npx tsc --noEmit
