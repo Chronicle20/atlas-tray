@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"sync"
 	"syscall"
 	"testing"
@@ -329,5 +330,89 @@ func TestShutdownCancelsWaiters(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Shutdown did not cancel the in-flight wait")
+	}
+}
+
+// TestLaunchDoesNotHoldConfigLockWhileStarting is the regression test for the
+// phase split. Before it, LaunchInstallation held configLock.RLock for its
+// entire body via defer — so a blocking start (which is exactly what a UAC
+// dialog is) stalled UpdateConfig and every other config reader for its
+// duration.
+func TestLaunchDoesNotHoldConfigLockWhileStarting(t *testing.T) {
+	trueCmd, err := exec.LookPath("true")
+	if err != nil {
+		t.Skip("true command not available")
+	}
+
+	testConfig := make(config.Config)
+	testConfig["NA"] = []config.Installation{{Name: "Game1", Path: trueCmd}}
+
+	manager := NewInstallationManager(testConfig)
+	defer manager.Shutdown()
+
+	// Stand in for a UAC dialog: a start that blocks until released.
+	release := make(chan struct{})
+	startEntered := make(chan struct{})
+	realStart := manager.startUnelevated
+	manager.startUnelevated = func(cmd *exec.Cmd) error {
+		close(startEntered)
+		<-release
+		return realStart(cmd)
+	}
+
+	launchDone := make(chan struct{})
+	go func() {
+		defer close(launchDone)
+		_, _ = manager.LaunchInstallation("NA", 0)
+	}()
+
+	select {
+	case <-startEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("launch never reached the start phase")
+	}
+
+	// The config lock must be free while the start blocks.
+	updateDone := make(chan struct{})
+	go func() {
+		defer close(updateDone)
+		manager.UpdateConfig(testConfig)
+	}()
+
+	select {
+	case <-updateDone:
+	case <-time.After(2 * time.Second):
+		close(release)
+		<-launchDone
+		t.Fatal("UpdateConfig blocked while a launch was starting: configLock is still held across the start phase")
+	}
+
+	close(release)
+	<-launchDone
+}
+
+// TestLaunchResultCarriesProcessID pins the new return shape for the
+// ordinary, unelevated path.
+func TestLaunchResultCarriesProcessID(t *testing.T) {
+	sleepCmd, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep command not available")
+	}
+
+	testConfig := make(config.Config)
+	testConfig["NA"] = []config.Installation{{Name: "Game1", Path: sleepCmd, Args: "2"}}
+
+	manager := NewInstallationManager(testConfig)
+	defer manager.Shutdown()
+
+	result, err := manager.LaunchInstallation("NA", 0)
+	if err != nil {
+		t.Fatalf("LaunchInstallation error = %v", err)
+	}
+	if result.ProcessID == "" {
+		t.Error("ProcessID is empty")
+	}
+	if result.Elevated || result.Cancelled || result.FirstElevation {
+		t.Errorf("unelevated launch produced %+v, want all flags false", result)
 	}
 }
