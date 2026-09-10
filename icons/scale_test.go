@@ -120,6 +120,56 @@ func TestScaleToFit_NoDarkHaloFromTransparentPixels(t *testing.T) {
 	}
 }
 
+// TestScaleToFit_PremultipliedBlendAtPartialCoverageBoundary is the
+// discriminating test for premultiplied-alpha *interpolation weighting*,
+// which TestScaleToFit_NoDarkHaloFromTransparentPixels cannot exercise: that
+// test uses an exact 2x downscale with the alpha seam at an even source
+// coordinate, so every destination pixel samples a window that is either
+// wholly opaque or wholly transparent (bilinear weight 0 or 1) and never
+// straddles the boundary. A bug that unpremultiplies each source sample,
+// interpolates the straight RGB and alpha components separately, and then
+// re-premultiplies using the interpolated alpha would still pass that test
+// (0^2 == 0 and 1^2 == 1) but produces R < A at any destination pixel whose
+// sample window genuinely straddles the boundary at a fractional weight
+// (R ends up scaled by w^2 instead of w, while A is scaled by w).
+//
+// A 33-source to 32-target scale (ratio 32/33) is non-integer, so at least
+// one destination column's sample window straddles the opaque/transparent
+// seam at a fractional coverage weight rather than landing exactly on a
+// source pixel boundary.
+func TestScaleToFit_PremultipliedBlendAtPartialCoverageBoundary(t *testing.T) {
+	const srcSize = 33
+	const seam = 16 // x < seam is opaque white; x >= seam is transparent black
+	src := image.NewRGBA(image.Rect(0, 0, srcSize, srcSize))
+	for y := 0; y < srcSize; y++ {
+		for x := 0; x < srcSize; x++ {
+			if x < seam {
+				src.SetRGBA(x, y, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+			} else {
+				src.SetRGBA(x, y, color.RGBA{R: 0, G: 0, B: 0, A: 0})
+			}
+		}
+	}
+
+	dst := ScaleToFit(src, 32)
+
+	straddled := false
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			p := dst.RGBAAt(x, y)
+			if p.A > 0 && p.A < 255 {
+				straddled = true
+			}
+			if p.R != p.A {
+				t.Fatalf("pixel (%d,%d) = %+v: R != A at a partial-coverage sample, so interpolation is not blending premultiplied components", x, y, p)
+			}
+		}
+	}
+	if !straddled {
+		t.Fatalf("no destination pixel sampled a partial-coverage window (all alphas were 0 or 255); fixture does not exercise fractional blend weights")
+	}
+}
+
 func TestScaleToFit_ZeroSizedSourceReturnsEmptyTarget(t *testing.T) {
 	dst := ScaleToFit(image.NewRGBA(image.Rect(0, 0, 0, 0)), 32)
 
