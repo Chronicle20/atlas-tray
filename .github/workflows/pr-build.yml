@@ -13,7 +13,7 @@ env:
   # Kept in step with github.com/wailsapp/wails/v3 in go.mod by the Renovate
   # custom manager in .github/renovate.json, and asserted equal in CI by the
   # "Verify Wails CLI version matches go.mod" steps below.
-  WAILS_VERSION: 'v3.0.0-alpha.24'
+  WAILS_VERSION: 'v3.0.0-beta.20'
 
 jobs:
   build:
