@@ -75,6 +75,19 @@ func main() {
 
 	// Initialize system tray manager
 	trayManager := tray.NewTrayManager(app, mainWindow)
+
+	// Wiring order is load-bearing: Initialize builds the context menu, so both
+	// of these must be registered first. Doing it after Initialize fails
+	// silently — the menu item just never appears.
+	appService.SetQuitFunc(func() { app.Quit() })
+	if !appService.IsElevated() {
+		trayManager.SetRestartAsAdministratorCallback(func() {
+			if err := appService.RestartAsAdministrator(); err != nil {
+				log.Printf("Failed to restart as administrator: %v", err)
+			}
+		})
+	}
+
 	trayErr := trayManager.Initialize()
 	if trayErr != nil {
 		log.Printf("Warning: Failed to initialize system tray: %v", trayErr)

@@ -37,6 +37,13 @@ type TrayManager struct {
 	mainWindow               *application.WebviewWindow
 	quitCallback             func()
 	windowVisibilityCallback func(visible bool) // Callback to notify app of visibility changes
+
+	// restartAsAdminCallback handles the "Restart as administrator" menu item.
+	// Its presence is the visibility switch: main.go registers it only for an
+	// unelevated process, so the item is hidden rather than disabled when
+	// elevation is already in effect. Doing it this way keeps the tray package
+	// free of any elevation knowledge and avoids a tray -> launcher import.
+	restartAsAdminCallback func()
 }
 
 // recoverTrayCallback recovers a panic inside a tray framework callback and
@@ -102,6 +109,16 @@ func (t *TrayManager) Initialize() error {
 		log.Println("Opening launcher via context menu")
 		t.ShowMainWindow()
 	})
+
+	// Added only when a callback is present, which is how the item stays hidden
+	// (not merely disabled) for an already-elevated process.
+	if t.restartAsAdminCallback != nil {
+		menu.Add("Restart as administrator").OnClick(func(ctx *application.Context) {
+			defer recoverTrayCallback("Restart as administrator menu item")
+			log.Println("Restarting as administrator via context menu")
+			t.restartAsAdminCallback()
+		})
+	}
 
 	// Add separator (if supported)
 	menu.AddSeparator()
@@ -196,6 +213,16 @@ func (t *TrayManager) GetSystemTray() *application.SystemTray {
 // SetQuitCallback sets a custom callback to be called when the user selects Exit from the context menu
 func (t *TrayManager) SetQuitCallback(callback func()) {
 	t.quitCallback = callback
+}
+
+// SetRestartAsAdministratorCallback registers the handler for the "Restart as
+// administrator" menu item.
+//
+// This MUST be called before Initialize: Initialize builds the context menu, and
+// the item is added only if a callback is already present. Registering it later
+// is silent — the menu is already built and the item simply never appears.
+func (t *TrayManager) SetRestartAsAdministratorCallback(callback func()) {
+	t.restartAsAdminCallback = callback
 }
 
 // SetWindowVisibilityCallback sets a callback to be called when window visibility changes
