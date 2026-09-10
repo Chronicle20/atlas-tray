@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -67,8 +66,13 @@ func TestShutdownLeavesLaunchedProcessesRunning(t *testing.T) {
 	pid := process.Cmd.Process.Pid
 
 	// Never leave the child behind, whatever the assertions do.
+	// os.Process.Kill rather than syscall.Kill: this file has to compile on
+	// Windows, the only target platform, even though the liveness check above
+	// skips there.
 	t.Cleanup(func() {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
+		}
 	})
 
 	if !processAlive(t, pid) {

@@ -3,7 +3,6 @@
 package tray
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"runtime"
@@ -81,8 +80,6 @@ func TestWindowsVersionCompatibility(t *testing.T) {
 
 // initializeTestApp creates and initializes the test application with tray
 func (wct *WindowsVersionCompatibilityTest) initializeTestApp() bool {
-	ctx := context.Background()
-
 	// Create test application
 	wct.app = application.New(application.Options{
 		Name:        "Atlas Tray Compatibility Test",
