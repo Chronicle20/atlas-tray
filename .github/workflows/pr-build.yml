@@ -12,7 +12,7 @@ concurrency:
 env:
   # Kept in step with github.com/wailsapp/wails/v3 in go.mod by the Renovate
   # custom manager in .github/renovate.json, and asserted equal in CI by the
-  # "Verify Wails CLI version matches go.mod" steps below.
+  # "Verify Wails CLI, library and runtime versions agree" steps below.
   WAILS_VERSION: 'v3.0.0-beta.20'
 
 jobs:
@@ -46,7 +46,7 @@ jobs:
         
     # Runs before `go mod tidy` below: tidy can re-resolve the module graph
     # mid-run, which would mask the drift this asserts against.
-    - name: Verify Wails CLI version matches go.mod
+    - name: Verify Wails CLI, library and runtime versions agree
       shell: bash
       run: bash .github/scripts/verify-wails-version.sh
 
@@ -125,7 +125,7 @@ jobs:
     - name: Download Go modules
       run: go mod download
       
-    - name: Verify Wails CLI version matches go.mod
+    - name: Verify Wails CLI, library and runtime versions agree
       shell: bash
       run: bash .github/scripts/verify-wails-version.sh
 

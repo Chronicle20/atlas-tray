@@ -102,11 +102,13 @@
       "automerge": false
     },
     {
-      "description": "Wails v3 is pre-1.0 and its API changes between alphas; CI cannot verify the tray, window state, or process launch. Last in this array on purpose, so it overrides every rule above: own PR, never automerged, and prereleases are followed explicitly",
+      "description": "Wails v3 is pre-1.0 and its API changes between alphas; CI cannot verify the tray, window state, or process launch. @wailsio/runtime is in this group because it is the JS half of the same IPC protocol as the Go library: shipping mismatched halves does not fail the build, it hangs every bound-method call at runtime. Last in this array on purpose, so it overrides every rule above: own PR, never automerged, and prereleases are followed explicitly",
       "matchPackageNames": [
         "github.com/wailsapp/wails/v3",
-        "github.com/wailsapp/wails/v3/**"
+        "github.com/wailsapp/wails/v3/**",
+        "@wailsio/runtime"
       ],
+      "rangeStrategy": "pin",
       "groupName": "wails v3",
       "automerge": false,
       "ignoreUnstable": false,
@@ -114,7 +116,7 @@
       "addLabels": ["wails-alpha"],
       "prBodyNotes": [
         "⚠️ **Manual Windows check required before merge.** CI proves only that this compiles and unit tests pass. Verify on Windows: the tray icon renders, the window opens and restores, and launching an installation works. See CLAUDE.md, \"Platform Reality\".",
-        "This PR should also bump `WAILS_VERSION` in both workflow files. If it does not, the `Verify Wails CLI version matches go.mod` step will fail — fix it by editing `WAILS_VERSION`, not by weakening the check."
+        "This PR should also bump `WAILS_VERSION` in both workflow files and `@wailsio/runtime` in `frontend/package.json`. If it does not, the `Verify Wails CLI, library and runtime versions agree` step will fail — fix it by editing those versions, not by weakening the check."
       ]
     }
   ]
