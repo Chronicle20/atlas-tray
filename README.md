@@ -8,7 +8,7 @@ A modern desktop application for managing and launching multiple MapleStory inst
 - **Multi-Region Support**: Organize installations by region (NA, KMS, etc.) with automatic alphabetical sorting
 - **Version Management**: Launch multiple versions and instances concurrently
 - **Drag & Drop Reordering**: Reorganize installations within regions with persistence
-- **Custom Icons**: Upload custom PNG icons or automatically extract icons from executables
+- **Custom Icons**: Upload a custom PNG icon per installation
 - **Command Line Arguments**: Configure launch parameters for each installation
 - **Window State Persistence**: Remembers window size, position, and visibility preferences
 - **Configuration Management**: Human-readable JSON configuration with automatic validation
@@ -52,9 +52,9 @@ A modern desktop application for managing and launching multiple MapleStory inst
 
 3. Build for production:
    ```bash
-   wails3 build
+   task build PRODUCTION=true
    ```
-   The executable will be created in the `build/bin/` directory.
+   The executable will be created in the `bin/` directory.
 
 ## Development
 
@@ -66,13 +66,14 @@ This starts the application with hot-reloading for both frontend and backend cha
 
 ### Running Tests
 ```bash
-# Run all Go tests
-go test ./...
+# Run all Go tests. The dev tag is required: the default (production) build
+# embeds frontend/dist, which only exists after a frontend build.
+go test -tags=dev ./... -count=1
 
 # Run specific test suites
-go test ./config
-go test ./launcher
-go test ./validation
+go test -tags=dev ./config -count=1
+go test -tags=dev ./launcher -count=1
+go test -tags=dev ./validation -count=1
 ```
 
 ## Usage
@@ -194,7 +195,9 @@ The application logs important events to the console during development. For pro
 - **Frontend**: React 18 with TypeScript
 - **Styling**: Tailwind CSS v4 with ShadCn UI components
 - **Build System**: Vite for frontend, Wails for cross-compilation
-- **Icons**: Native Windows PE icon extraction with PNG fallback
+- **Icons**: Custom PNG icons per entry. Extraction of icons from the target
+  executable is not implemented yet (`icons/extractor.go` returns a placeholder);
+  see the icon-extraction task under `docs/tasks/`.
 
 ### Project Structure
 ```
@@ -211,7 +214,7 @@ atlas-tray/
 ├── tray/                     # System tray integration
 │   └── tray.go              # Tray icon and menu management
 ├── icons/                    # Icon extraction and management
-│   └── extractor.go         # Windows PE icon extraction
+│   └── extractor.go         # Custom icon storage; exe extraction is a placeholder
 ├── validation/               # Input validation and error handling
 │   └── validation.go        # Form validation and error messages
 ├── frontend/                 # React frontend application
@@ -229,9 +232,12 @@ atlas-tray/
 │   │   └── lib/             # Utilities and validation helpers
 │   ├── package.json         # Frontend dependencies
 │   └── vite.config.ts       # Vite build configuration
-├── build/                    # Build outputs and Windows resources
-├── go.mod                    # Go module dependencies
-└── wails.json               # Wails project configuration
+├── build/                    # Wails build config, Windows resources, packaging
+│   └── config.yml           # Wails project configuration
+├── docs/                     # Reference docs, task specs, review artifacts
+├── scripts/                  # Manual verification scripts (Windows/first-run)
+├── Taskfile.yml              # Build, dev and packaging tasks
+└── go.mod                    # Go module dependencies
 ```
 
 ## Contributing
@@ -239,7 +245,7 @@ atlas-tray/
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)
 3. Make your changes
-4. Run tests (`go test ./...`)
+4. Run tests (`go test -tags=dev ./... -count=1`)
 5. Commit your changes (`git commit -m 'Add amazing feature'`)
 6. Push to the branch (`git push origin feature/amazing-feature`)
 7. Open a Pull Request

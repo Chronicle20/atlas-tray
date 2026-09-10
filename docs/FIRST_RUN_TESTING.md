@@ -28,7 +28,7 @@ The unit tests validate the first-run experience through comprehensive scenarios
 - **Read-only Directory**: Tests behavior when configuration directory is read-only
 - **Invalid Config Path**: Validates error handling for invalid configuration paths
 
-### Integration Test (`test_first_run_integration.sh`)
+### Integration Test (`scripts/test_first_run_integration.sh`)
 
 The integration test script provides end-to-end validation:
 
@@ -57,7 +57,7 @@ go test -v -run TestFirstRunErrorHandling
 go build -o bin/atlas-tray
 
 # Run the integration test
-./test_first_run_integration.sh
+./scripts/test_first_run_integration.sh
 ```
 
 ## Expected Behavior
@@ -142,7 +142,7 @@ When modifying the first-run experience:
 ## Related Files
 
 - `first_run_test.go` - Unit tests for first-run experience
-- `test_first_run_integration.sh` - Integration test script
+- `scripts/test_first_run_integration.sh` - Integration test script
 - `config/settings.go` - Settings management implementation
 - `config/config.go` - Configuration management implementation
 - `app.go` - Application startup logic
