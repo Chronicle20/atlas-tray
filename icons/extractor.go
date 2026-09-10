@@ -2,15 +2,17 @@ package icons
 
 import (
 	"bytes"
-	"encoding/binary"
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"image"
-	"image/color"
 	"image/png"
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
-	"unsafe"
 )
 
 // IconSize represents the dimensions of an icon
@@ -40,66 +42,105 @@ type ExtractorResult struct {
 type IconExtractor struct {
 	cacheDir       string // Directory to cache extracted icons
 	customIconsDir string // Directory to store custom uploaded icons
+
+	// extract is the platform seam: on Windows it reads the icon out of the
+	// PE via win32, elsewhere it returns an error. It is a field rather than a
+	// direct call so that the platform-neutral logic above it — precedence,
+	// scaling, caching — is testable on a machine that has no win32.
+	extract func(string) (image.Image, error)
+
+	// createCacheFile is the cache-write seam, defaulting to os.Create. It is a
+	// field so that a test can reach the close-failure branch of
+	// saveIconToCache: a write that only fails when the file is closed (a full
+	// disk, a quota, a writeback error surfaced at close) cannot be provoked
+	// portably from a temp directory, and that branch decides whether the
+	// previously cached entry is pruned.
+	createCacheFile func(string) (io.WriteCloser, error)
 }
 
 // NewIconExtractor creates a new icon extractor with the specified cache directory
 func NewIconExtractor(cacheDir string) *IconExtractor {
 	customIconsDir := filepath.Join(filepath.Dir(cacheDir), "custom-icons")
 	return &IconExtractor{
-		cacheDir:       cacheDir,
-		customIconsDir: customIconsDir,
+		cacheDir:        cacheDir,
+		customIconsDir:  customIconsDir,
+		extract:         extractIconImage,
+		createCacheFile: createCacheFileOnDisk,
 	}
 }
 
-// GetIcon extracts or retrieves an icon for the given executable
-// If a customIconPath is provided and valid, it will be used instead
-// Otherwise, it attempts to extract from the executable
-// Returns the preferred 32x32 icon size as specified in requirements
+// createCacheFileOnDisk is the production implementation of the cache-write
+// seam.
+func createCacheFileOnDisk(path string) (io.WriteCloser, error) {
+	return os.Create(path)
+}
+
+// GetIcon returns the 32x32 icon for an installation.
+//
+// Precedence is fixed: a configured custom icon always wins. If it is
+// configured but cannot be loaded, that is an error naming the path — falling
+// back to the executable's icon would make a broken custom-icon config
+// indistinguishable from a working one.
 func (e *IconExtractor) GetIcon(executablePath, customIconPath string) (*ExtractorResult, error) {
-	// First, try to use custom icon if provided
 	if customIconPath != "" {
-		if icon, err := e.loadCustomIcon(customIconPath); err == nil {
-			return &ExtractorResult{
-				Icon:         icon,
-				Size:         IconSize32x32, // Resize to standard size
-				OriginalPath: executablePath,
-				CustomIcon:   customIconPath,
-			}, nil
+		icon, err := e.loadCustomIcon(customIconPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load custom icon %q: %w", customIconPath, err)
 		}
+		if err := checkIconBounds(icon); err != nil {
+			return nil, fmt.Errorf("custom icon %q is unusable: %w", customIconPath, err)
+		}
+		return &ExtractorResult{
+			Icon:         ScaleToFit(icon, IconSize32x32.Width),
+			Size:         IconSize32x32,
+			OriginalPath: executablePath,
+			CustomIcon:   customIconPath,
+		}, nil
 	}
 
-	// Fall back to extracting from executable
 	return e.extractFromExecutable(executablePath)
 }
 
-// GetIconPath returns the cached icon path for a given executable
-// This is useful for frontend components that need file paths
-func (e *IconExtractor) GetIconPath(executablePath, customIconPath string) (string, error) {
-	// If custom icon is provided and exists, use it directly
-	if customIconPath != "" {
-		if _, err := os.Stat(customIconPath); err == nil {
-			return customIconPath, nil
-		}
-	}
-
-	// Check if we have a cached extracted icon
-	cachedPath := e.getCachedIconPath(executablePath)
-	if _, err := os.Stat(cachedPath); err == nil {
-		return cachedPath, nil
-	}
-
-	// Extract and cache the icon
-	result, err := e.extractFromExecutable(executablePath)
+// GetIconDataURL returns the installation's 32x32 icon as an RFC 2397 data URL
+// suitable for an <img src> inside the webview. A WebView2 document served from
+// an app:// origin cannot load an absolute filesystem path, which is why the
+// bytes travel inline. At 1-3 KB per 32x32 PNG and tens of installations, the
+// total stays well under 100 KB.
+func (e *IconExtractor) GetIconDataURL(executablePath, customIconPath string) (string, error) {
+	result, err := e.GetIcon(executablePath, customIconPath)
 	if err != nil {
 		return "", err
 	}
 
-	// Save to cache
-	if err := e.saveIconToCache(result.Icon, cachedPath); err != nil {
-		return "", fmt.Errorf("failed to cache icon: %w", err)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, result.Icon); err != nil {
+		return "", fmt.Errorf("failed to encode icon as PNG: %w", err)
 	}
 
-	return cachedPath, nil
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+// errDegenerateIcon marks an image that carries no pixels — a nil image, or one
+// whose bounds are empty on either axis.
+var errDegenerateIcon = errors.New("icon has no pixels")
+
+// checkIconBounds rejects an image that ScaleToFit cannot meaningfully scale.
+//
+// ScaleToFit answers a degenerate source with a fully transparent target and no
+// error, because it is a geometry helper with no view on policy. The policy
+// lives here: the extractor is what PNG-encodes the result into the on-disk
+// cache and hands it to the frontend, so an empty icon must be refused before
+// it can be written anywhere. A transparent 32x32 PNG in the cache is
+// indistinguishable from a working extraction and would be served for the life
+// of the executable's mtime.
+func checkIconBounds(img image.Image) error {
+	if img == nil {
+		return fmt.Errorf("%w: no image was produced", errDegenerateIcon)
+	}
+	if b := img.Bounds(); b.Dx() <= 0 || b.Dy() <= 0 {
+		return fmt.Errorf("%w: bounds are %dx%d", errDegenerateIcon, b.Dx(), b.Dy())
+	}
+	return nil
 }
 
 // loadCustomIcon loads a custom icon from a file path
@@ -195,82 +236,183 @@ func (e *IconExtractor) GetCustomIconsDir() string {
 	return e.customIconsDir
 }
 
-// extractFromExecutable extracts an icon from a Windows PE executable
+// cacheKey is the first 8 bytes of the SHA-256 of the executable's cleaned
+// absolute path, hex-encoded — 16 characters. Over a key space of tens of
+// local paths there is no realistic collision, and it keeps cache filenames
+// short: the previous scheme hex-expanded the whole path, roughly 2.2x its
+// length, which scaled toward the Windows path limit.
+func cacheKey(absPath string) string {
+	sum := sha256.Sum256([]byte(absPath))
+	return fmt.Sprintf("%x", sum[:8])
+}
+
+// cacheFileName encodes the cache entry's full identity — path digest, mtime,
+// and size — into the filename itself. Lookup is therefore "stat the
+// executable, build the name, stat the name": a patched client yields a
+// different name, i.e. a miss, with no comparison logic to get wrong and no
+// window in which a PNG and its sidecar metadata disagree.
+func cacheFileName(absPath string, info os.FileInfo) string {
+	return fmt.Sprintf("icon_%s_%d_%d.png", cacheKey(absPath), info.ModTime().UnixNano(), info.Size())
+}
+
+// cacheGlob matches every cache entry for an executable, current or stale.
+func cacheGlob(absPath string) string {
+	return fmt.Sprintf("icon_%s_*.png", cacheKey(absPath))
+}
+
+// loadCachedIcon reads a cached PNG. A miss or a corrupt file is reported as an
+// error and treated by the caller as a miss.
+func (e *IconExtractor) loadCachedIcon(cachePath string) (image.Image, error) {
+	file, err := os.Open(cachePath)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	return png.Decode(file)
+}
+
+// saveIconToCache writes the icon to cachePath. It reports every way the write
+// can fail, including one that only surfaces at Close: a deferred Close discards
+// its error, so a flush that hit a full disk or a quota would be reported as a
+// successful write and the caller would then prune the other entries for this
+// executable in favour of a truncated file.
+//
+// The truncated file itself is deliberately left where it is. It cannot be
+// mistaken for a working icon — a PNG cut short of its IEND chunk fails to
+// decode, so the cache-read path treats it as a miss and re-extracts — and
+// removing it would need a second write to the same failing directory.
+func (e *IconExtractor) saveIconToCache(icon image.Image, cachePath string) error {
+	create := e.createCacheFile
+	if create == nil {
+		// A zero-value IconExtractor is not a supported construction, but a
+		// nil dereference here would panic out of a tray callback and take the
+		// process with it. Degrade to the production seam instead.
+		create = createCacheFileOnDisk
+	}
+
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o755); err != nil {
+		return fmt.Errorf("failed to create cache directory: %w", err)
+	}
+
+	file, err := create(cachePath)
+	if err != nil {
+		return fmt.Errorf("failed to create cache file: %w", err)
+	}
+
+	if err := png.Encode(file, icon); err != nil {
+		// The encode error is the diagnosis; a close error on an already
+		// failed write adds nothing, but the handle must still be released.
+		if closeErr := file.Close(); closeErr != nil {
+			log.Printf("icons: failed to close cache file %q after a failed write: %v", cachePath, closeErr)
+		}
+		return fmt.Errorf("failed to encode icon as PNG: %w", err)
+	}
+
+	if err := file.Close(); err != nil {
+		return fmt.Errorf("failed to close cache file: %w", err)
+	}
+
+	return nil
+}
+
+// pruneStaleCacheEntries removes entries for absPath other than keepPath. It is
+// reached only after saveIconToCache has reported a complete write, so a failed
+// write cannot discard an entry that is still good in favour of a partial one.
+func (e *IconExtractor) pruneStaleCacheEntries(absPath, keepPath string) {
+	matches, err := filepath.Glob(filepath.Join(e.cacheDir, cacheGlob(absPath)))
+	if err != nil {
+		log.Printf("icons: failed to scan cache for stale entries of %q: %v", absPath, err)
+		return
+	}
+	for _, match := range matches {
+		if match == keepPath {
+			continue
+		}
+		if err := os.Remove(match); err != nil {
+			log.Printf("icons: failed to remove stale cache entry %q: %v", match, err)
+		}
+	}
+}
+
+// extractFromExecutable reads the icon embedded in an executable and scales it
+// to 32x32. It returns an error, and no image, when the executable is missing
+// or unreadable, when it carries no icon, or when the platform has no
+// extraction implementation. No substitute image is ever produced.
+//
+// Results are cached on disk, keyed by the executable's path digest, mtime,
+// and size, so a repeated request for the same unmodified executable skips
+// extraction entirely. A cache write failure is logged and otherwise ignored:
+// rendering must not depend on a writable cache directory.
 func (e *IconExtractor) extractFromExecutable(executablePath string) (*ExtractorResult, error) {
-	// For the initial implementation, we'll use a simplified approach
-	// In a production system, you would use Windows APIs or PE parsing libraries
+	if e.extract == nil {
+		panic("icons: IconExtractor.extract is nil; construct with NewIconExtractor")
+	}
 
-	// For now, we'll create a placeholder approach that works even for non-existent files
-	// This is useful for development and testing
-	// In a real Windows implementation, you would:
-	// 1. Check if the executable exists and return error if not
-	// 2. Open the PE file and read the resource section
-	// 3. Find the icon group resources (RT_GROUP_ICON)
-	// 4. Extract the individual icon resources (RT_ICON)
-	// 5. Convert the icon data to a Go image.Image
+	info, err := os.Stat(executablePath)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read executable %q: %w", executablePath, err)
+	}
 
-	// Since this is a cross-platform implementation and we don't have access to
-	// Windows-specific APIs in this environment, we'll return a simple placeholder
-	// that indicates the functionality is implemented but needs platform-specific code
+	// Clean + Abs first so C:\Games\ms.exe and C:\Games\..\Games\ms.exe share
+	// an entry. Case folding on Windows is skipped deliberately: a duplicate
+	// entry costs about 2 KB.
+	absPath, err := filepath.Abs(filepath.Clean(executablePath))
+	if err != nil {
+		return nil, fmt.Errorf("cannot resolve executable path %q: %w", executablePath, err)
+	}
+	cachePath := filepath.Join(e.cacheDir, cacheFileName(absPath, info))
+
+	if cached, err := e.loadCachedIcon(cachePath); err == nil {
+		// ExtractorResult.Size claims 32x32; verify rather than assume. An
+		// entry written by an older build, or by anything else that shares the
+		// cache directory, would otherwise be reported at a size it is not.
+		// A mismatch is handled exactly like a corrupt entry: logged, then a
+		// real extraction overwrites it.
+		b := cached.Bounds()
+		if b.Dx() == IconSize32x32.Width && b.Dy() == IconSize32x32.Height {
+			return &ExtractorResult{
+				Icon:         cached,
+				Size:         IconSize32x32,
+				OriginalPath: executablePath,
+				CustomIcon:   "",
+			}, nil
+		}
+		log.Printf("icons: ignoring cache entry %q: it is %dx%d, want %dx%d",
+			cachePath, b.Dx(), b.Dy(), IconSize32x32.Width, IconSize32x32.Height)
+	} else if !os.IsNotExist(err) {
+		// A corrupt or unreadable cache entry is a miss, not a failure — but it
+		// is not silent either. This is a deliberate, sanctioned exception to
+		// the "no err == nil followed by silent fallthrough" rule: the miss
+		// path below still runs, but only because this log line surfaces the
+		// swallowed error first. Do not delete the log without noticing that.
+		log.Printf("icons: ignoring unreadable cache entry %q: %v", cachePath, err)
+	}
+
+	icon, err := e.extract(absPath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to extract icon from %q: %w", executablePath, err)
+	}
+	if err := checkIconBounds(icon); err != nil {
+		return nil, fmt.Errorf("icon extracted from %q is unusable: %w", executablePath, err)
+	}
+
+	scaled := ScaleToFit(icon, IconSize32x32.Width)
+
+	// The icon is already in hand; rendering must not depend on a writable
+	// cache directory (FR-13).
+	if err := e.saveIconToCache(scaled, cachePath); err != nil {
+		log.Printf("icons: failed to cache icon for %q: %v", executablePath, err)
+	} else {
+		e.pruneStaleCacheEntries(absPath, cachePath)
+	}
 
 	return &ExtractorResult{
-		Icon:         createPlaceholderIcon(),
+		Icon:         scaled,
 		Size:         IconSize32x32,
 		OriginalPath: executablePath,
 		CustomIcon:   "",
 	}, nil
-}
-
-// createPlaceholderIcon creates a simple placeholder icon
-// This would be replaced with actual Windows PE icon extraction
-func createPlaceholderIcon() image.Image {
-	// Create a simple 32x32 placeholder icon
-	img := image.NewRGBA(image.Rect(0, 0, 32, 32))
-
-	// Fill with a simple pattern to indicate it's a placeholder
-	for y := 0; y < 32; y++ {
-		for x := 0; x < 32; x++ {
-			// Create a simple gradient pattern
-			r := uint8((x * 255) / 32)
-			g := uint8((y * 255) / 32)
-			b := uint8(128)
-			a := uint8(255)
-
-			img.Set(x, y, color.RGBA{R: r, G: g, B: b, A: a})
-		}
-	}
-
-	return img
-}
-
-// getCachedIconPath returns the cache file path for an executable's icon
-func (e *IconExtractor) getCachedIconPath(executablePath string) string {
-	// Create a cache filename based on the executable path
-	// Use a simple hash-like approach based on the path
-	filename := fmt.Sprintf("icon_%x.png", []byte(executablePath))
-	return filepath.Join(e.cacheDir, filename)
-}
-
-// saveIconToCache saves an icon image to the cache directory
-func (e *IconExtractor) saveIconToCache(icon image.Image, cachePath string) error {
-	// Ensure cache directory exists
-	if err := os.MkdirAll(filepath.Dir(cachePath), 0755); err != nil {
-		return fmt.Errorf("failed to create cache directory: %w", err)
-	}
-
-	// Create cache file
-	file, err := os.Create(cachePath)
-	if err != nil {
-		return fmt.Errorf("failed to create cache file: %w", err)
-	}
-	defer file.Close()
-
-	// Encode as PNG
-	if err := png.Encode(file, icon); err != nil {
-		return fmt.Errorf("failed to encode icon as PNG: %w", err)
-	}
-
-	return nil
 }
 
 // ClearCache removes all cached icons
@@ -280,136 +422,4 @@ func (e *IconExtractor) ClearCache() error {
 	}
 
 	return os.RemoveAll(e.cacheDir)
-}
-
-// Windows PE-specific structures and functions
-// These would be used in a Windows-specific implementation
-
-// PE file format constants
-const (
-	PE_SIGNATURE = 0x00004550 // "PE\0\0"
-)
-
-// ICONDIR represents the structure of an icon directory
-type ICONDIR struct {
-	Reserved uint16 // Reserved (must be 0)
-	Type     uint16 // Resource Type (1 for icons)
-	Count    uint16 // Number of images
-}
-
-// ICONDIRENTRY represents a single icon directory entry
-type ICONDIRENTRY struct {
-	Width       uint8  // Width, in pixels, of the image
-	Height      uint8  // Height, in pixels, of the image
-	ColorCount  uint8  // Number of colors in image (0 if >= 8bpp)
-	Reserved    uint8  // Reserved (must be 0)
-	Planes      uint16 // Color Planes
-	BitCount    uint16 // Bits per pixel
-	BytesInRes  uint32 // How many bytes in this resource?
-	ImageOffset uint32 // Where in the file is this image?
-}
-
-// parseICO parses ICO file format data
-func parseICO(data []byte) ([]image.Image, error) {
-	if len(data) < int(unsafe.Sizeof(ICONDIR{})) {
-		return nil, fmt.Errorf("data too short for ICONDIR")
-	}
-
-	reader := bytes.NewReader(data)
-
-	var iconDir ICONDIR
-	if err := binary.Read(reader, binary.LittleEndian, &iconDir); err != nil {
-		return nil, fmt.Errorf("failed to read ICONDIR: %w", err)
-	}
-
-	if iconDir.Type != 1 {
-		return nil, fmt.Errorf("not an icon file (type %d)", iconDir.Type)
-	}
-
-	icons := make([]image.Image, 0, iconDir.Count)
-
-	// Read icon directory entries
-	for i := uint16(0); i < iconDir.Count; i++ {
-		var entry ICONDIRENTRY
-		if err := binary.Read(reader, binary.LittleEndian, &entry); err != nil {
-			return nil, fmt.Errorf("failed to read icon entry %d: %w", i, err)
-		}
-
-		// Extract icon data
-		if entry.ImageOffset >= uint32(len(data)) ||
-			entry.ImageOffset+entry.BytesInRes > uint32(len(data)) {
-			continue // Skip invalid entries
-		}
-
-		iconData := data[entry.ImageOffset : entry.ImageOffset+entry.BytesInRes]
-
-		// Try to decode the icon data
-		iconReader := bytes.NewReader(iconData)
-		if img, _, err := image.Decode(iconReader); err == nil {
-			icons = append(icons, img)
-		}
-	}
-
-	if len(icons) == 0 {
-		return nil, fmt.Errorf("no valid icons found")
-	}
-
-	return icons, nil
-}
-
-// FindBestIcon finds the icon closest to the desired size
-func FindBestIcon(icons []image.Image, desiredSize IconSize) image.Image {
-	if len(icons) == 0 {
-		return nil
-	}
-
-	var bestIcon image.Image
-	var bestScore int
-
-	for _, icon := range icons {
-		bounds := icon.Bounds()
-		width := bounds.Dx()
-		height := bounds.Dy()
-
-		// Calculate score based on how close the icon is to desired size
-		widthDiff := abs(width - desiredSize.Width)
-		heightDiff := abs(height - desiredSize.Height)
-		score := widthDiff + heightDiff
-
-		if bestIcon == nil || score < bestScore {
-			bestIcon = icon
-			bestScore = score
-		}
-	}
-
-	return bestIcon
-}
-
-// abs returns the absolute value of an integer
-func abs(x int) int {
-	if x < 0 {
-		return -x
-	}
-	return x
-}
-
-// ExtractIconFromPE extracts icons from a Windows PE executable
-// This is a placeholder for the actual Windows-specific implementation
-func ExtractIconFromPE(executablePath string) ([]image.Image, error) {
-	// In a real implementation, this would:
-	// 1. Open the PE file
-	// 2. Parse the PE headers
-	// 3. Find the resource section
-	// 4. Extract icon group and icon resources
-	// 5. Convert to Go image.Image objects
-
-	// For now, return an error indicating this needs Windows-specific implementation
-	return nil, fmt.Errorf("PE icon extraction requires Windows-specific implementation")
-}
-
-// Helper function to read from PE file (placeholder)
-func readPEResources(file *os.File) (map[string][]byte, error) {
-	// This would implement PE resource reading
-	// For now, return empty map
-	return make(map[string][]byte), nil
 }

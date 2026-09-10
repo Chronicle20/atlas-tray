@@ -360,13 +360,14 @@ func (a *App) UpdateInstallationManagerConfig() {
 	}
 }
 
-// GetInstallationIconPath returns the icon path for a specific installation
-func (a *App) GetInstallationIconPath(region string, installationIndex int) (string, error) {
+// GetInstallationIconDataURL returns the installation's 32x32 icon as an
+// RFC 2397 data URL for use as an <img src> in the frontend.
+func (a *App) GetInstallationIconDataURL(region string, installationIndex int) (string, error) {
 	if a.installationManager == nil {
 		return "", fmt.Errorf("installation manager not initialized")
 	}
 
-	return a.installationManager.GetInstallationIconPath(region, installationIndex)
+	return a.installationManager.GetInstallationIconDataURL(region, installationIndex)
 }
 
 // RefreshInstallationIcons clears the icon cache and forces re-extraction
