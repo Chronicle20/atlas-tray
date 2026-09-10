@@ -391,3 +391,54 @@ func TestIsSameRegionName(t *testing.T) {
 		t.Error("expected different names to be false")
 	}
 }
+
+func TestIsValidTheme(t *testing.T) {
+	tests := []struct {
+		theme string
+		want  bool
+	}{
+		{"light", true},
+		{"dark", true},
+		{"system", true},
+		{"", false},
+		{"blue", false},
+		{"LIGHT", false}, // case-sensitive: the file stores lowercase only
+		{" light", false},
+	}
+
+	for _, tt := range tests {
+		if got := IsValidTheme(tt.theme); got != tt.want {
+			t.Errorf("IsValidTheme(%q) = %v, want %v", tt.theme, got, tt.want)
+		}
+	}
+}
+
+func TestNormalizeTheme(t *testing.T) {
+	tests := []struct {
+		name  string
+		theme string
+		want  string
+	}{
+		{"empty means a build predating the field (CS-2)", "", ThemeLight},
+		{"light passes through", "light", ThemeLight},
+		{"dark passes through", "dark", ThemeDark},
+		{"system passes through", "system", ThemeSystem},
+		{"hand-edited garbage coerces to light (CS-3)", "blue", ThemeLight},
+		{"wrong case is not a valid value", "LIGHT", ThemeLight},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NormalizeTheme(tt.theme); got != tt.want {
+				t.Errorf("NormalizeTheme(%q) = %q, want %q", tt.theme, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDefaultSettingsTheme(t *testing.T) {
+	// FR-2/CS-1: a fresh install must look exactly like the current build.
+	if got := DefaultSettings().Theme; got != ThemeLight {
+		t.Errorf("DefaultSettings().Theme = %q, want %q", got, ThemeLight)
+	}
+}
