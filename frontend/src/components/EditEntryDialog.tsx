@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { FolderOpen, Upload, X, AlertCircle } from "lucide-react"
 import { UpdateInstallation, UploadCustomIcon, DeleteCustomIcon, OpenFilePickerDialog } from '../../bindings/github.com/Chronicle20/atlas-tray/app'
-import { Installation } from '../../bindings/github.com/Chronicle20/atlas-tray/config/models'
+import { Config, Installation } from '../../bindings/github.com/Chronicle20/atlas-tray/config/models'
 import { useValidation, ValidationError } from '@/lib/validation'
 
 interface EditEntryDialogProps {
@@ -24,7 +24,10 @@ interface EditEntryDialogProps {
   region: string
   installationIndex: number
   installation: Installation | null
-  installations?: { [region: string]: Installation[] }
+  // The generated Config type, not a hand-written map shape: the beta
+  // bindings generator types map values as possibly-undefined, and a local
+  // `{ [region: string]: Installation[] }` no longer accepts it.
+  installations?: Config
 }
 
 export function EditEntryDialog({ 
