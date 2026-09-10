@@ -34,7 +34,27 @@ type InstallationManager struct {
 	// startUnelevated is the normal CreateProcess start, injectable so the
 	// fallback orchestration can be driven from a Linux test without a win32
 	// call. Defaulted in NewInstallationManager.
+	//
+	// Test-injection seam only: set it before the manager is used
+	// concurrently. There is no lock protecting reads of this field, so
+	// assigning it after launches may already be in flight is a data race.
 	startUnelevated func(cmd *exec.Cmd) error
+
+	// elevationRequired remembers which installations Windows refused to
+	// start unelevated, so subsequent launches skip the doomed CreateProcess
+	// attempt. In-memory and per-process by design (PRD §6): persisting it
+	// would mean a config migration, and the cost of not persisting it is one
+	// wasted start per installation per session.
+	elevationRequired map[string]struct{}
+	elevationLock     sync.Mutex
+
+	// elevatedLaunch is the ShellExecuteEx runas path, injectable so the
+	// fallback orchestration can be driven from a Linux test.
+	//
+	// Test-injection seam only: set it before the manager is used
+	// concurrently. There is no lock protecting reads of this field, so
+	// assigning it after launches may already be in flight is a data race.
+	elevatedLaunch func(installation config.Installation, workingDir string) (processWaiter, error)
 }
 
 // Process represents a running MapleStory process
@@ -286,15 +306,37 @@ func NewInstallationManager(config config.Config) *InstallationManager {
 	iconExtractor := icons.NewIconExtractor(cacheDir)
 
 	return &InstallationManager{
-		config:           config,
-		processes:        make(map[string]*Process),
-		processCounter:   0,
-		instanceCounters: make(map[string]int),
-		ctx:              ctx,
-		cancelFunc:       cancel,
-		iconExtractor:    iconExtractor,
-		startUnelevated:  func(cmd *exec.Cmd) error { return cmd.Start() },
+		config:            config,
+		processes:         make(map[string]*Process),
+		processCounter:    0,
+		instanceCounters:  make(map[string]int),
+		ctx:               ctx,
+		cancelFunc:        cancel,
+		iconExtractor:     iconExtractor,
+		startUnelevated:   func(cmd *exec.Cmd) error { return cmd.Start() },
+		elevationRequired: make(map[string]struct{}),
+		elevatedLaunch:    elevatedLaunch,
 	}
+}
+
+// needsElevation reports whether this installation is already known to
+// require administrator rights in this session.
+func (im *InstallationManager) needsElevation(installationKey string) bool {
+	im.elevationLock.Lock()
+	defer im.elevationLock.Unlock()
+
+	_, known := im.elevationRequired[installationKey]
+	return known
+}
+
+// markNeedsElevation records that this installation requires administrator
+// rights. Called only after an elevated launch has actually succeeded, so a
+// cancelled or failed attempt does not poison the set.
+func (im *InstallationManager) markNeedsElevation(installationKey string) {
+	im.elevationLock.Lock()
+	defer im.elevationLock.Unlock()
+
+	im.elevationRequired[installationKey] = struct{}{}
 }
 
 // UpdateConfig updates the configuration and reloads the installation manager
@@ -355,19 +397,50 @@ func buildCommand(installation config.Installation, workingDir string) (*exec.Cm
 	return cmd, nil
 }
 
-// start launches the installation and returns a waiter for its termination.
-// Task 5 gives this the elevation fallback; for now it is the normal path only.
+// start launches the installation and returns a waiter for its termination,
+// whether the launch was elevated, and whether this was the first elevated
+// launch of this installation in this session.
+//
+// No lock may be held by the caller: the elevated path blocks for as long as
+// the UAC consent dialog is on screen.
 func (im *InstallationManager) start(installation config.Installation, workingDir, installationKey string) (processWaiter, bool, bool, error) {
+	// FR-14: an installation already known to need elevation skips the
+	// attempt that is guaranteed to fail. FR-32: it is not a first elevation
+	// either, so the informational toast does not repeat.
+	if im.needsElevation(installationKey) {
+		waiter, err := im.elevatedLaunch(installation, workingDir)
+		if err != nil {
+			return nil, false, false, err
+		}
+		return waiter, true, false, nil
+	}
+
 	cmd, err := buildCommand(installation, workingDir)
 	if err != nil {
 		return nil, false, false, err
 	}
 
-	if err := im.startUnelevated(cmd); err != nil {
+	err = im.startUnelevated(cmd)
+	switch {
+	case err == nil:
+		// FR-16: nothing is recorded. When atlas-tray is itself elevated
+		// this is the branch every launch takes, with no special-casing.
+		return &cmdWaiter{cmd: cmd}, false, false, nil
+
+	case !isElevationRequired(err):
+		// FR-12: every other start failure keeps its existing behavior.
 		return nil, false, false, err
 	}
 
-	return &cmdWaiter{cmd: cmd}, false, false, nil
+	// FR-11/FR-12: only error 740 gets here.
+	waiter, elevErr := im.elevatedLaunch(installation, workingDir)
+	if elevErr != nil {
+		return nil, false, false, elevErr
+	}
+
+	// FR-13: recorded only after the elevated launch actually succeeded.
+	im.markNeedsElevation(installationKey)
+	return waiter, true, true, nil
 }
 
 // LaunchInstallation launches a MapleStory installation by region and installation index.
@@ -405,7 +478,14 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 	installationKey := fmt.Sprintf("%s_%s", region, installation.Name)
 
 	waiter, elevated, firstElevation, err := im.start(installation, workingDir, installationKey)
-	if err != nil {
+	switch {
+	case err != nil && isElevationCancelled(err):
+		// FR-17/FR-33: the user declined the UAC prompt. That is a
+		// deliberate choice, not a failure. Returning here, before phase 4,
+		// is what keeps the instance counter and the process map untouched.
+		return LaunchResult{Cancelled: true}, nil
+
+	case err != nil:
 		launchErr := im.categorizeStartupError(err, installation.Path)
 		return LaunchResult{}, fmt.Errorf("%s: %s", launchErr.Type.String(), launchErr.Message)
 	}

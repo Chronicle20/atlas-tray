@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -415,4 +416,188 @@ func TestLaunchResultCarriesProcessID(t *testing.T) {
 	if result.Elevated || result.Cancelled || result.FirstElevation {
 		t.Errorf("unelevated launch produced %+v, want all flags false", result)
 	}
+}
+
+// TestLaunchResultJSONTags pins the exact marshalled key names. The frontend
+// consumes LaunchResult by field name over the Wails binding boundary, so a
+// tag rename here would only surface as a silent runtime mismatch.
+func TestLaunchResultJSONTags(t *testing.T) {
+	result := LaunchResult{
+		ProcessID:      "NA_Game1_inst1_proc1",
+		Elevated:       true,
+		Cancelled:      true,
+		FirstElevation: true,
+	}
+
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatalf("json.Marshal error = %v", err)
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("json.Unmarshal error = %v", err)
+	}
+
+	for _, key := range []string{"processId", "elevated", "cancelled", "firstElevation"} {
+		if _, ok := raw[key]; !ok {
+			t.Errorf("marshalled LaunchResult missing key %q; got keys %v", key, raw)
+		}
+	}
+	if len(raw) != 4 {
+		t.Errorf("marshalled LaunchResult has %d keys, want 4: %v", len(raw), raw)
+	}
+}
+
+// TestElevationFallbackOrchestration drives the whole 740 decision tree through
+// the injected seams, so the behavior the PRD cares about is verified on WSL
+// rather than deferred to a manual Windows check.
+func TestElevationFallbackOrchestration(t *testing.T) {
+	newManager := func(t *testing.T) (*InstallationManager, *string) {
+		t.Helper()
+		sleepCmd, err := exec.LookPath("sleep")
+		if err != nil {
+			t.Skip("sleep command not available")
+		}
+		testConfig := make(config.Config)
+		testConfig["NA"] = []config.Installation{{Name: "Game1", Path: sleepCmd, Args: "2"}}
+		manager := NewInstallationManager(testConfig)
+		t.Cleanup(manager.Shutdown)
+		return manager, &sleepCmd
+	}
+
+	t.Run("740 falls back to the elevated path and reports first elevation", func(t *testing.T) {
+		manager, _ := newManager(t)
+
+		var unelevatedCalls, elevatedCalls int
+		manager.startUnelevated = func(cmd *exec.Cmd) error {
+			unelevatedCalls++
+			return &os.PathError{Op: "fork/exec", Path: cmd.Path, Err: syscall.Errno(740)}
+		}
+		manager.elevatedLaunch = func(config.Installation, string) (processWaiter, error) {
+			elevatedCalls++
+			return newFakeWaiter(time.Hour, nil, 5150), nil
+		}
+
+		result, err := manager.LaunchInstallation("NA", 0)
+		if err != nil {
+			t.Fatalf("LaunchInstallation error = %v", err)
+		}
+		if unelevatedCalls != 1 || elevatedCalls != 1 {
+			t.Errorf("calls: unelevated=%d elevated=%d, want 1 and 1", unelevatedCalls, elevatedCalls)
+		}
+		if !result.Elevated || !result.FirstElevation {
+			t.Errorf("result = %+v, want Elevated and FirstElevation true", result)
+		}
+		if !manager.needsElevation("NA_Game1") {
+			t.Error("the installation was not recorded as requiring elevation")
+		}
+
+		// FR-14 and FR-32: the second launch skips the doomed attempt and does
+		// not repeat the first-elevation signal.
+		result2, err := manager.LaunchInstallation("NA", 0)
+		if err != nil {
+			t.Fatalf("second LaunchInstallation error = %v", err)
+		}
+		if unelevatedCalls != 1 {
+			t.Errorf("unelevated start was attempted again (%d calls); FR-14 requires skipping it", unelevatedCalls)
+		}
+		if elevatedCalls != 2 {
+			t.Errorf("elevated calls = %d, want 2", elevatedCalls)
+		}
+		if !result2.Elevated {
+			t.Error("second launch Elevated = false, want true")
+		}
+		if result2.FirstElevation {
+			t.Error("second launch FirstElevation = true; the toast would repeat every launch")
+		}
+	})
+
+	t.Run("a non-740 start error never reaches the elevated path", func(t *testing.T) {
+		manager, _ := newManager(t)
+
+		elevatedCalled := false
+		manager.startUnelevated = func(cmd *exec.Cmd) error {
+			return &os.PathError{Op: "fork/exec", Path: cmd.Path, Err: syscall.Errno(5)}
+		}
+		manager.elevatedLaunch = func(config.Installation, string) (processWaiter, error) {
+			elevatedCalled = true
+			return nil, nil
+		}
+
+		_, err := manager.LaunchInstallation("NA", 0)
+		if err == nil {
+			t.Fatal("LaunchInstallation succeeded, want an error")
+		}
+		if elevatedCalled {
+			t.Error("the elevated path ran for a non-740 error; FR-12 restricts the fallback to 740")
+		}
+		if manager.needsElevation("NA_Game1") {
+			t.Error("a failed launch recorded the installation as requiring elevation")
+		}
+	})
+
+	t.Run("a successful unelevated start leaves the elevation set empty", func(t *testing.T) {
+		manager, _ := newManager(t)
+
+		elevatedCalled := false
+		manager.elevatedLaunch = func(config.Installation, string) (processWaiter, error) {
+			elevatedCalled = true
+			return nil, nil
+		}
+
+		result, err := manager.LaunchInstallation("NA", 0)
+		if err != nil {
+			t.Fatalf("LaunchInstallation error = %v", err)
+		}
+		if elevatedCalled {
+			t.Error("the elevated path ran for a successful normal start")
+		}
+		if result.Elevated || result.FirstElevation {
+			t.Errorf("result = %+v, want both flags false", result)
+		}
+		if manager.needsElevation("NA_Game1") {
+			t.Error("FR-16: the elevation set must stay empty when the normal start succeeds")
+		}
+	})
+
+	t.Run("a declined UAC prompt cancels without an error or any tracking", func(t *testing.T) {
+		manager, _ := newManager(t)
+
+		manager.startUnelevated = func(cmd *exec.Cmd) error {
+			return &os.PathError{Op: "fork/exec", Path: cmd.Path, Err: syscall.Errno(740)}
+		}
+		manager.elevatedLaunch = func(config.Installation, string) (processWaiter, error) {
+			return nil, syscall.Errno(1223)
+		}
+
+		result, err := manager.LaunchInstallation("NA", 0)
+		if err != nil {
+			t.Fatalf("a declined prompt returned an error: %v (FR-33 requires no error toast)", err)
+		}
+		if !result.Cancelled {
+			t.Error("result.Cancelled = false, want true")
+		}
+		if result.ProcessID != "" {
+			t.Errorf("result.ProcessID = %q, want empty", result.ProcessID)
+		}
+
+		manager.processLock.RLock()
+		trackedProcesses := len(manager.processes)
+		manager.processLock.RUnlock()
+		if trackedProcesses != 0 {
+			t.Errorf("%d processes tracked after a cancelled launch, want 0", trackedProcesses)
+		}
+
+		manager.counterLock.RLock()
+		counter := manager.instanceCounters["NA_Game1"]
+		manager.counterLock.RUnlock()
+		if counter != 0 {
+			t.Errorf("instance counter = %d after a cancelled launch, want 0", counter)
+		}
+
+		if manager.needsElevation("NA_Game1") {
+			t.Error("FR-17: a cancelled launch must not record the installation as requiring elevation")
+		}
+	})
 }
