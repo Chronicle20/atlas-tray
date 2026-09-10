@@ -494,6 +494,7 @@ func TestSettingsValidator_ValidateSettings(t *testing.T) {
 					Height: 600,
 				},
 				MinimizeToTrayOnClose: true,
+				Theme:                 config.ThemeLight,
 			},
 			expectError: false,
 			description: "Should accept valid settings",
@@ -721,5 +722,47 @@ func TestValidationError_Error(t *testing.T) {
 	expected := "validation error in field 'testField': Test error message"
 	if err.Error() != expected {
 		t.Errorf("Expected '%s', got '%s'", expected, err.Error())
+	}
+}
+
+func TestSettingsValidator_ValidateTheme(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "validation_theme")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	sv := NewSettingsValidator()
+
+	base := config.Settings{
+		ConfigPath: filepath.Join(tempDir, "config.json"),
+		Window: config.WindowState{
+			X: 100, Y: 100, Width: 800, Height: 600,
+		},
+	}
+
+	hasThemeError := func(result *ValidationResult) bool {
+		for _, e := range result.Errors {
+			if e.Field == "theme" && e.Code == "INVALID_THEME" {
+				return true
+			}
+		}
+		return false
+	}
+
+	for _, good := range []string{config.ThemeLight, config.ThemeDark, config.ThemeSystem} {
+		settings := base
+		settings.Theme = good
+		if hasThemeError(sv.ValidateSettings(settings)) {
+			t.Errorf("ValidateSettings reported INVALID_THEME for the accepted value %q", good)
+		}
+	}
+
+	for _, bad := range []string{"", "blue", "LIGHT"} {
+		settings := base
+		settings.Theme = bad
+		if !hasThemeError(sv.ValidateSettings(settings)) {
+			t.Errorf("ValidateSettings did not report INVALID_THEME for %q", bad)
+		}
 	}
 }
