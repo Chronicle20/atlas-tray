@@ -510,6 +510,7 @@ func TestSettingsValidator_ValidateSettings(t *testing.T) {
 					Height: 0,    // Invalid zero height
 				},
 				MinimizeToTrayOnClose: true,
+				Theme:                 config.ThemeLight,
 			},
 			expectError: true,
 			description: "Should reject invalid window dimensions",
@@ -525,6 +526,7 @@ func TestSettingsValidator_ValidateSettings(t *testing.T) {
 					Height: 600,
 				},
 				MinimizeToTrayOnClose: true,
+				Theme:                 config.ThemeLight,
 			},
 			expectError: true,
 			description: "Should reject empty config path",

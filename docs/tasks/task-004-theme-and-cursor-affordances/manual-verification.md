@@ -60,6 +60,22 @@ prediction).
   Windows is light.
   **Result:** `[ ] NOT YET VERIFIED`
 
+- [ ] **HIGHEST-PRIORITY CHECK — registry polarity.** With the app's theme
+  preference set to System: (a) set Windows to **dark** mode and confirm the
+  app renders **dark**; (b) set Windows to **light** mode and confirm the app
+  renders **light**. Do both directions, not just one.
+  **Why no test can catch this:** `theme_windows.go`'s `osPrefersDarkTheme`
+  reads `AppsUseLightTheme` from the registry and returns `value == 0` as
+  dark, a mapping sourced only from a code comment, not a verified constant.
+  `theme_test.go` deliberately asserts nothing about this mapping on Windows
+  (`TestOSPrefersDarkThemeStub` only pins the non-Windows stub) because the
+  real value depends on the machine's personalisation setting. If the
+  polarity were reversed, every automated test in this repo — on every
+  platform, in CI — would still pass, because none of them read the real
+  Windows registry. This checklist item is the only thing that can catch a
+  reversed mapping.
+  **Result:** `[ ] NOT YET VERIFIED`
+
 - [ ] With System selected and the app open, flipping the Windows setting
   switches the app live, no restart.
   **Result:** `[ ] NOT YET VERIFIED`
@@ -134,3 +150,24 @@ CI does **not** prove:
 
 Every item in this document exists because it can only be established by a
 human looking at the running, built application on Windows.
+
+## Other items this document's checklist cannot exercise directly
+
+Two more spots identified during backend review are covered indirectly by the
+checks above but are worth calling out explicitly, since neither can be
+reached by anything that runs off Windows:
+
+- **The `known == true` startup path** (`main.go:180`,
+  `if dark, known := osPrefersDarkTheme(); known && dark`). On non-Windows
+  hosts `osPrefersDarkTheme` always reports `known = false` (see
+  `theme_windows.go` stub and `TestOSPrefersDarkThemeStub`), so the branch
+  where the registry read actually succeeded and is trusted for startup theme
+  resolution never executes anywhere except a real Windows machine. The
+  "Fresh install" and "Restart after selecting Dark" items above exercise
+  this path, but only on Windows.
+- **The native window background colour** (`main.go:76`,
+  `application.NewRGB(10, 10, 11)`, selected when startup resolves to dark).
+  This is the raw window-chrome colour Wails paints before the WebView2
+  content loads, distinct from any CSS token. It can only be seen as the
+  "no visible light flash and no white native window background" item above,
+  and only by watching the actual window paint on a Windows restart.
