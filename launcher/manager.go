@@ -20,10 +20,14 @@ import (
 
 // InstallationManager manages the launching and tracking of MapleStory installations
 type InstallationManager struct {
-	config           config.Config
-	configLock       sync.RWMutex
-	processes        map[string]*Process
-	processLock      sync.RWMutex
+	config      config.Config
+	configLock  sync.RWMutex
+	processes   map[string]*Process
+	processLock sync.RWMutex
+	// shutdown is set by Shutdown under processLock and read by trackProcess
+	// under the same lock, so an insert can never land after the shutdown
+	// snapshot was taken. Guarded by processLock; do not read it unlocked.
+	shutdown         bool
 	processCounter   uint64         // Global process counter for unique IDs
 	instanceCounters map[string]int // Track running instances per installation key
 	counterLock      sync.RWMutex   // Protect instance counters
@@ -485,6 +489,32 @@ func (im *InstallationManager) start(installation config.Installation, workingDi
 	return waiter, true, true, nil
 }
 
+// errManagerShutDown reports that the manager stopped tracking processes
+// before this launch could be registered. The message is user-facing: it must
+// say what happened to the game, because the game itself was already started.
+var errManagerShutDown = errors.New("the launcher is shutting down; the game was started but will no longer be tracked")
+
+// trackProcess registers a freshly started process, unless the manager has
+// already shut down.
+//
+// The shutdown check and the insert share one processLock hold, which is the
+// whole point: Shutdown sets im.shutdown, snapshots and clears the map in a
+// single critical section, so an insert either happens before that section
+// (and is in the snapshot Shutdown cancels) or is refused here. There is no
+// window in which a tracked process is invisible to Shutdown and therefore
+// left with an uncancelled waiter.
+func (im *InstallationManager) trackProcess(process *Process) error {
+	im.processLock.Lock()
+	defer im.processLock.Unlock()
+
+	if im.shutdown {
+		return errManagerShutDown
+	}
+
+	im.processes[process.ID] = process
+	return nil
+}
+
 // LaunchInstallation launches a MapleStory installation by region and installation index.
 //
 // The phases matter. No lock is held during the start phase, because starting
@@ -555,9 +585,20 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 		Status:          ProcessStatusStarting,
 	}
 
-	im.processLock.Lock()
-	im.processes[processID] = process
-	im.processLock.Unlock()
+	if err := im.trackProcess(process); err != nil {
+		// The manager shut down while this launch was in its start phase. The
+		// game itself was already started and keeps running (requirement 2.5);
+		// what we give up here is our handle on it. Release the waiter so its
+		// OS handle and any parked wait goroutine are not stranded (FR-20),
+		// and report the failure rather than returning a LaunchResult the
+		// caller would read as a tracked, monitored success.
+		if waiter != nil {
+			waiter.Cancel()
+		}
+		log.Printf("Abandoned tracking of '%s' from region '%s' (Process ID: %s): %v",
+			installation.Name, region, processID, err)
+		return LaunchResult{}, err
+	}
 
 	log.Printf("Launched '%s' from region '%s' (PID: %d, Process ID: %s, elevated: %v)",
 		installation.Name, region, waiter.PID(), processID, elevated)
@@ -713,27 +754,53 @@ func (im *InstallationManager) Shutdown() {
 
 	// Launched games outlive the launcher (requirement 2.5). Stop tracking them
 	// rather than terminating them.
-	runningProcesses := im.GetRunningProcesses()
-	if len(runningProcesses) > 0 {
-		log.Printf("Installation manager shutting down with %d processes still running", len(runningProcesses))
-		for id, process := range runningProcesses {
-			log.Printf("  - %s: %s (%s)", id, process.Installation.Name, process.Region)
-		}
-	}
-
-	// Release every in-flight wait. A handle wait that nobody stops strands its
-	// goroutine and its OS handle for the lifetime of the game — invisible in
-	// production, where the app is exiting anyway, but a real leak in the
-	// in-process tests. Cancel does not terminate the game.
-	for _, process := range runningProcesses {
-		if w := process.exitWaiter(); w != nil {
-			w.Cancel()
-		}
-	}
-
+	//
+	// Marking the manager shut down, snapshotting the tracked processes and
+	// clearing the map all happen in one critical section, and trackProcess
+	// checks the same flag under the same lock. That is what makes the
+	// launch/shutdown interleaving impossible rather than merely unlikely: a
+	// launch either inserts before this section (and is therefore in the
+	// snapshot, so its waiter is cancelled below) or observes shutdown == true
+	// and never inserts at all (and cancels its own waiter). There is no third
+	// ordering in which an inserted process is missing from the snapshot.
+	//
+	// Everything that reads a Process field happens inside that section too:
+	// the monitor goroutine writes Status, EndTime and Error under processLock,
+	// so reading them from the snapshot after the unlock would be a data race.
+	// Only the waiters — which are immutable per process and whose Cancel is
+	// safe to call concurrently with Wait — leave the section.
 	im.processLock.Lock()
+	im.shutdown = true
+	trackedProcesses := im.processes
 	im.processes = make(map[string]*Process)
+
+	waiters := make([]processWaiter, 0, len(trackedProcesses))
+	stillRunning := make([]string, 0, len(trackedProcesses))
+	for id, process := range trackedProcesses {
+		if w := process.exitWaiter(); w != nil {
+			waiters = append(waiters, w)
+		}
+		if process.Status == ProcessStatusRunning || process.Status == ProcessStatusStarting {
+			stillRunning = append(stillRunning, fmt.Sprintf("  - %s: %s (%s)", id, process.Installation.Name, process.Region))
+		}
+	}
 	im.processLock.Unlock()
+
+	if len(stillRunning) > 0 {
+		log.Printf("Installation manager shutting down with %d processes still running", len(stillRunning))
+		for _, line := range stillRunning {
+			log.Println(line)
+		}
+	}
+
+	// Release every in-flight wait, outside the lock: Cancel touches OS handles
+	// and must not run under processLock. A handle wait that nobody stops
+	// strands its goroutine and its OS handle for the lifetime of the game —
+	// invisible in production, where the app is exiting anyway, but a real leak
+	// in the in-process tests. Cancel does not terminate the game.
+	for _, w := range waiters {
+		w.Cancel()
+	}
 
 	im.counterLock.Lock()
 	im.instanceCounters = make(map[string]int)

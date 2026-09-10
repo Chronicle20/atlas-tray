@@ -79,6 +79,38 @@ func shellExecuteRunas(exePath, params, workingDir string) (windows.Handle, erro
 	resultCh := make(chan result, 1)
 
 	go func() {
+		// info is declared up here so the panic recovery below can close a
+		// process handle ShellExecuteEx had already handed us.
+		var info shellExecuteInfoW
+
+		// Nothing above this goroutine can recover a panic raised inside it:
+		// it is started from a bound method that is in turn reachable from a
+		// tray menu callback, and recoverTrayCallback only guards the calling
+		// goroutine. An uncaught panic in here — from the COM calls, the
+		// unsafe.Pointer marshalling of shellExecuteInfoW, or the raw
+		// LazyProc.Call — would kill the whole process with no visible error.
+		// Recover, log, close any handle we had already opened, and hand the
+		// caller a real error, because the caller is blocked on resultCh and
+		// would otherwise wait forever. The send is non-blocking: resultCh is
+		// buffered and every non-panicking path returns immediately after its
+		// own send, so at most one value is ever queued.
+		defer func() {
+			r := recover()
+			if r == nil {
+				return
+			}
+			log.Printf("Recovered from panic during elevated launch of %s: %v", exePath, r)
+			if info.hProcess != 0 {
+				if closeErr := windows.CloseHandle(info.hProcess); closeErr != nil {
+					log.Printf("Failed to close elevated process handle after panic: %v", closeErr)
+				}
+			}
+			select {
+			case resultCh <- result{err: fmt.Errorf("elevated launch of %s failed unexpectedly: %v", exePath, r)}:
+			default:
+			}
+		}()
+
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
 
@@ -136,7 +168,7 @@ func shellExecuteRunas(exePath, params, workingDir string) (windows.Handle, erro
 			}
 		}
 
-		info := shellExecuteInfoW{
+		info = shellExecuteInfoW{
 			fMask:        seeMaskNoCloseProcess | seeMaskFlagDDEWait,
 			lpVerb:       verb,
 			lpFile:       file,

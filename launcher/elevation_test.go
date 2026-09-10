@@ -370,6 +370,67 @@ func TestMonitorCancelsWaiterWhenProcessMissingFromMap(t *testing.T) {
 	}
 }
 
+// TestLaunchAfterShutdownCancelsWaiterAndTracksNothing covers the other half of
+// FR-20's launch/shutdown interleaving: the map-HIT ordering, in which Shutdown
+// snapshots the process map before a launch inserts, the launch then inserts,
+// and Shutdown's cancel loop — walking the stale snapshot — never sees the new
+// waiter. Because the monitor's own lookup does find the entry, its not-found
+// cancel is skipped too, and the waiter blocks forever holding its OS handle
+// and its cancel event.
+//
+// Driven deterministically rather than by racing: Shutdown runs to completion
+// first, and the launch that follows stands in for the launch that lost the
+// race. With the shutdown flag checked under the same processLock the insert
+// takes, that launch cannot become a tracked-but-uncancelled process.
+func TestLaunchAfterShutdownCancelsWaiterAndTracksNothing(t *testing.T) {
+	sleepCmd, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("sleep command not available")
+	}
+
+	testConfig := make(config.Config)
+	testConfig["NA"] = []config.Installation{{Name: "Game1", Path: sleepCmd, Args: "2"}}
+	manager := NewInstallationManager(testConfig)
+
+	waiter := newFakeWaiter(time.Hour, nil, 7788)
+	manager.startUnelevated = func(cmd *exec.Cmd) error {
+		return &os.PathError{Op: "fork/exec", Path: cmd.Path, Err: syscall.Errno(740)}
+	}
+	manager.elevatedLaunch = func(config.Installation, string) (processWaiter, error) {
+		return waiter, nil
+	}
+
+	manager.Shutdown()
+
+	// The game started (the waiter exists and its handle is open), so the
+	// caller must be told the launch was abandoned rather than handed a
+	// LaunchResult that reads as a tracked success.
+	result, err := manager.LaunchInstallation("NA", 0)
+	if err == nil {
+		t.Fatalf("LaunchInstallation after Shutdown returned no error; result = %+v", result)
+	}
+	if !errors.Is(err, errManagerShutDown) {
+		t.Errorf("LaunchInstallation error = %v, want errManagerShutDown", err)
+	}
+	if result.Cancelled || result.Elevated || result.FirstElevation {
+		t.Errorf("result = %+v, want the zero LaunchResult", result)
+	}
+
+	select {
+	case <-waiter.cancelled:
+		// Cancelled, as required: the handle and any parked wait are released.
+	default:
+		t.Error("waiter of a launch that lost the shutdown race was not cancelled")
+	}
+
+	manager.processLock.RLock()
+	tracked := len(manager.processes)
+	manager.processLock.RUnlock()
+	if tracked != 0 {
+		t.Errorf("manager tracks %d processes after shutdown, want 0", tracked)
+	}
+}
+
 // TestLaunchDoesNotHoldConfigLockWhileStarting is the regression test for the
 // phase split. Before it, LaunchInstallation held configLock.RLock for its
 // entire body via defer — so a blocking start (which is exactly what a UAC
