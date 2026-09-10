@@ -62,8 +62,8 @@ function App() {
 
   useEffect(() => {
     // Handle window position and size changes to persist window state
-    let moveTimeout: NodeJS.Timeout;
-    let resizeTimeout: NodeJS.Timeout;
+    let moveTimeout: ReturnType<typeof setTimeout>;
+    let resizeTimeout: ReturnType<typeof setTimeout>;
 
     const saveWindowState = async () => {
       try {
@@ -78,7 +78,7 @@ function App() {
     };
 
     // Debounced save function to avoid excessive save calls during dragging/resizing
-    const debouncedSave = (timeout: NodeJS.Timeout | undefined, delay: number) => {
+    const debouncedSave = (timeout: ReturnType<typeof setTimeout> | undefined, delay: number) => {
       if (timeout) {
         clearTimeout(timeout);
       }
