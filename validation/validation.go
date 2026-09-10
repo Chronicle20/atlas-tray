@@ -563,6 +563,14 @@ func (is *InputSanitizer) SanitizePath(path string) string {
 	// Remove any null bytes
 	path = strings.ReplaceAll(path, "\x00", "")
 
+	// An empty path must stay empty. filepath.Clean("") returns ".", which is
+	// how an omitted optional path turned into a relative one: the Icon field
+	// is only validated when non-empty, but sanitizing ran first and handed
+	// validateIconPath a "." to reject with "Icon path must be absolute".
+	if path == "" {
+		return ""
+	}
+
 	// Convert to clean path
 	path = filepath.Clean(path)
 

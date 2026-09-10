@@ -615,6 +615,20 @@ func TestInputSanitizer_SanitizePath(t *testing.T) {
 			input:    "C:\\Program Files\\Game\x00\\game.exe",
 			expected: "C:\\Program Files\\Game\\game.exe",
 		},
+		{
+			// filepath.Clean("") is ".", so an omitted optional path used to
+			// come back as a relative one. AddInstallation sanitizes before it
+			// validates, which turned a blank Custom Icon field into
+			// "Icon path must be absolute".
+			name:     "Empty path stays empty",
+			input:    "",
+			expected: "",
+		},
+		{
+			name:     "Whitespace-only path stays empty",
+			input:    "   ",
+			expected: "",
+		},
 	}
 
 	for _, test := range tests {
@@ -624,6 +638,35 @@ func TestInputSanitizer_SanitizePath(t *testing.T) {
 				t.Errorf("Expected '%s', got '%s'", test.expected, result)
 			}
 		})
+	}
+}
+
+// TestOmittedIconSurvivesSanitizeThenValidate covers the order the app actually
+// uses: ValidateInstallationInput (app.go:600-616) sanitizes every field and
+// only then validates. validateIconPath skips an empty icon, so the defect was
+// invisible when validating directly - it only appeared once sanitizing had
+// already rewritten "" as ".". Reported as a blank, optional Custom Icon field
+// failing with "validation failed: Icon path must be absolute".
+func TestOmittedIconSurvivesSanitizeThenValidate(t *testing.T) {
+	sanitizer := NewInputSanitizer()
+	validator := NewInstallationValidator()
+
+	exePath := filepath.Join(t.TempDir(), "MapleStory.exe")
+	if err := os.WriteFile(exePath, []byte("stub"), 0o755); err != nil {
+		t.Fatalf("failed to create stub executable: %v", err)
+	}
+
+	installation := config.Installation{
+		Name: sanitizer.SanitizeInstallationName("v83"),
+		Path: sanitizer.SanitizePath(exePath),
+		Icon: sanitizer.SanitizePath(""),
+		Args: sanitizer.SanitizeArguments(""),
+	}
+
+	result := validator.ValidateInstallation(installation, sanitizer.SanitizeRegionName("GMS"))
+
+	for _, err := range result.Errors {
+		t.Errorf("unexpected validation error: field=%s code=%s message=%s", err.Field, err.Code, err.Message)
 	}
 }
 
