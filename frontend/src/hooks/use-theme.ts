@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { GetSettings, SetTheme } from '../../bindings/github.com/Chronicle20/atlas-tray/app'
 
@@ -74,6 +74,13 @@ export function useTheme() {
   const [preference, setPreferenceState] = useState<ThemePreference>(readMirror)
   const [resolved, setResolved] = useState<ResolvedTheme>(() => resolve(readMirror()))
 
+  // Set the first time setPreference runs. Once the user has made an explicit
+  // choice, the mount-only reconciliation below must never overwrite it with
+  // a settings.json read that was already in flight - the user's selection is
+  // always newer than that read (NFR-3, the reconcile fetch is fire-and-forget
+  // on mount and has no way to know a selection happened after it started).
+  const userSelectedRef = useRef(false)
+
   // FR-10: settings.json is authoritative. A user who hand-edits it while the
   // app is closed, or who clears the WebView2 data directory, produces exactly
   // the divergence this repairs - the file wins, the class is corrected, and
@@ -84,7 +91,10 @@ export function useTheme() {
     const reconcile = async () => {
       try {
         const settings = await GetSettings()
-        if (cancelled) {
+        if (cancelled || userSelectedRef.current) {
+          // Either unmounted, or the user picked a preference via
+          // setPreference while this fetch was in flight - their fresh
+          // selection wins over this stale read.
           return
         }
 
@@ -133,6 +143,11 @@ export function useTheme() {
   }, [preference])
 
   const setPreference = useCallback(async (next: ThemePreference) => {
+    // Mark the user's choice as authoritative before anything else, so an
+    // in-flight mount reconciliation that resolves after this point discards
+    // its stale read instead of clobbering this selection.
+    userSelectedRef.current = true
+
     // Apply and mirror synchronously, before the awaited round-trip, so the
     // repaint never waits on disk (NFR-3).
     const nextResolved = resolve(next)
