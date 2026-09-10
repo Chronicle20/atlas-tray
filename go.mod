@@ -1,6 +1,6 @@
 module github.com/Chronicle20/atlas-tray
 
-go 1.24.0
+go 1.27.0
 
 require github.com/wailsapp/wails/v3 v3.0.0-alpha.24
 
