@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -38,11 +39,103 @@ type Process struct {
 	Region          string              // The region this installation belongs to
 	InstanceNumber  int                 // Instance number for this installation (1, 2, 3, etc.)
 	InstallationKey string              // Key to identify the installation (region_installationName)
-	Cmd             *exec.Cmd           // The underlying command
+	Cmd             *exec.Cmd           // The underlying command; nil for an elevated launch
+	waiter          processWaiter       // How this process's termination is observed
+	Elevated        bool                // Launched through the ShellExecuteEx runas path
 	StartTime       time.Time           // When the process was started
 	Status          ProcessStatus       // Current status of the process
 	Error           *LaunchError        // Error information if the process failed
 	EndTime         *time.Time          // When the process ended (if applicable)
+}
+
+// processWaiter reports the termination of a launched process. It abstracts the
+// two ways this application can learn that a game exited: exec.Cmd.Wait for a
+// normally launched process, and a handle wait for one started through
+// ShellExecuteEx, which returns a handle rather than an *exec.Cmd.
+//
+// One interface keeps monitorProcessWithEarlyFailureDetection a single code
+// path. That matters more than it looks: the monitor distinguishes a
+// termination during startup from a runtime failure, takes processLock and
+// counterLock in a specific order, and recovers panics because an uncaught
+// panic in a tray app is a silent process death. A second copy of it would
+// drift.
+type processWaiter interface {
+	// Wait blocks until the process terminates, returning nil for a clean exit
+	// or a non-nil error describing the failure. It is called exactly once,
+	// from the monitor goroutine.
+	Wait() error
+
+	// PID returns the process ID, or 0 if unavailable.
+	PID() int
+
+	// Cancel abandons an in-flight Wait and releases any OS resources. It is
+	// idempotent and safe to call concurrently with Wait.
+	Cancel()
+}
+
+// cmdWaiter waits on a normally launched process through exec.Cmd.
+type cmdWaiter struct {
+	cmd *exec.Cmd
+}
+
+// Wait blocks on cmd.Wait. Cmd.Wait is the only source of truth for
+// termination: polling Cmd.ProcessState races Wait's write to it, and probing
+// liveness with Signal(syscall.Signal(0)) is meaningless on Windows, where any
+// signal other than Kill fails regardless of whether the process is alive.
+func (w *cmdWaiter) Wait() error {
+	if w.cmd == nil {
+		return errWaitAbandoned
+	}
+	return w.cmd.Wait()
+}
+
+// PID returns the launched process's ID, or 0 before it has started.
+func (w *cmdWaiter) PID() int {
+	if w.cmd == nil || w.cmd.Process == nil {
+		return 0
+	}
+	return w.cmd.Process.Pid
+}
+
+// Cancel is a no-op. A launched game is independent of the launcher and must
+// outlive it, so there is nothing to release and nothing to interrupt: the
+// process is reaped by the OS, not by this application.
+func (w *cmdWaiter) Cancel() {}
+
+// errWaitAbandoned reports that this application stopped watching a process,
+// not that the process failed. Shutdown produces it. The game is still running.
+var errWaitAbandoned = errors.New("stopped tracking process")
+
+// exitCoder is satisfied by *exec.ExitError and by exitCodeError, so runtime
+// error categorization works for both launch strategies.
+type exitCoder interface {
+	ExitCode() int
+}
+
+// exitCodeError reports a non-zero exit from a process this application waited
+// on by handle rather than through exec.Cmd. Fabricating an *exec.ExitError
+// instead is not portably possible and would lie about the error's provenance.
+type exitCodeError struct {
+	code int
+}
+
+func (e exitCodeError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
+
+func (e exitCodeError) ExitCode() int { return e.code }
+
+// exitWaiter returns the waiter that observes this process's termination.
+// Several tests, and any Process built before waiters existed, set only Cmd;
+// synthesizing a cmdWaiter for that case keeps one code path in the monitor
+// rather than a nil check at every call site. Returns nil when the process has
+// neither, which the monitor treats as "nothing to watch".
+func (p *Process) exitWaiter() processWaiter {
+	if p.waiter != nil {
+		return p.waiter
+	}
+	if p.Cmd != nil {
+		return &cmdWaiter{cmd: p.Cmd}
+	}
+	return nil
 }
 
 // ProcessInfo is the marshallable view of a Process exposed to the frontend.
@@ -57,6 +150,7 @@ type ProcessInfo struct {
 	InstanceNumber  int                 `json:"instanceNumber"`
 	InstallationKey string              `json:"installationKey"`
 	PID             int                 `json:"pid,omitempty"`
+	Elevated        bool                `json:"elevated"`
 	StartTime       time.Time           `json:"startTime"`
 	Status          string              `json:"status"`
 	Error           *LaunchError        `json:"error,omitempty"`
@@ -76,8 +170,9 @@ func (p *Process) ToInfo() ProcessInfo {
 		Error:           p.Error,
 		EndTime:         p.EndTime,
 	}
-	if p.Cmd != nil && p.Cmd.Process != nil {
-		info.PID = p.Cmd.Process.Pid
+	info.Elevated = p.Elevated
+	if w := p.exitWaiter(); w != nil {
+		info.PID = w.PID()
 	}
 	return info
 }
@@ -281,7 +376,7 @@ func (im *InstallationManager) LaunchInstallation(region string, installationInd
 	im.processLock.Unlock()
 
 	log.Printf("Launched '%s' from region '%s' (PID: %d, Process ID: %s)",
-		installation.Name, region, cmd.Process.Pid, processID)
+		installation.Name, region, process.exitWaiter().PID(), processID)
 
 	// Start enhanced monitoring with early failure detection
 	go im.monitorProcessWithEarlyFailureDetection(processID)
@@ -378,17 +473,20 @@ func (im *InstallationManager) TerminateProcess(processID string) error {
 		return fmt.Errorf("process %s is not running (status: %s)", processID, process.Status.String())
 	}
 
-	// Attempt graceful termination
-	if process.Cmd.Process != nil {
-		if err := process.Cmd.Process.Signal(syscall.SIGTERM); err != nil {
-			// If graceful termination fails, force kill
-			if killErr := process.Cmd.Process.Kill(); killErr != nil {
-				return fmt.Errorf("failed to terminate process: %v", killErr)
-			}
-		}
-
-		log.Printf("Terminated process %s", processID)
+	// An elevated process has no *exec.Cmd; see the guard added in Task 6.
+	if process.Cmd == nil || process.Cmd.Process == nil {
+		return fmt.Errorf("process %s has no terminable OS handle", processID)
 	}
+
+	// Attempt graceful termination
+	if err := process.Cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		// If graceful termination fails, force kill
+		if killErr := process.Cmd.Process.Kill(); killErr != nil {
+			return fmt.Errorf("failed to terminate process: %v", killErr)
+		}
+	}
+
+	log.Printf("Terminated process %s", processID)
 
 	return nil
 }
@@ -408,6 +506,16 @@ func (im *InstallationManager) Shutdown() {
 		log.Printf("Installation manager shutting down with %d processes still running", len(runningProcesses))
 		for id, process := range runningProcesses {
 			log.Printf("  - %s: %s (%s)", id, process.Installation.Name, process.Region)
+		}
+	}
+
+	// Release every in-flight wait. A handle wait that nobody stops strands its
+	// goroutine and its OS handle for the lifetime of the game — invisible in
+	// production, where the app is exiting anyway, but a real leak in the
+	// in-process tests. Cancel does not terminate the game.
+	for _, process := range runningProcesses {
+		if w := process.exitWaiter(); w != nil {
+			w.Cancel()
 		}
 	}
 
@@ -807,9 +915,11 @@ func (im *InstallationManager) categorizeRuntimeError(err error) *LaunchError {
 	suggestion := "Check the game's log files for more information"
 	retryable := true
 
-	// Try to extract exit code if available
-	if exitError, ok := err.(*exec.ExitError); ok {
-		exitCode := exitError.ExitCode()
+	// An elevated process exits with a DWORD from GetExitCodeProcess, not an
+	// *exec.ExitError. exitCoder covers both.
+	var coder exitCoder
+	if errors.As(err, &coder) {
+		exitCode := coder.ExitCode()
 		switch exitCode {
 		case 1:
 			suggestion = "General error occurred. Check game configuration and files"
@@ -869,12 +979,22 @@ func (im *InstallationManager) monitorProcessWithEarlyFailureDetection(processID
 		return
 	}
 
-	// Wait for the process to complete. Cmd.Wait is the only source of truth for
-	// termination: polling Cmd.ProcessState races Wait's write to it, and
-	// probing liveness with Signal(syscall.Signal(0)) is meaningless on Windows,
-	// where any signal other than Kill fails regardless of whether the process
-	// is alive - it would have marked every healthy launch as failed.
-	err := process.Cmd.Wait()
+	// Exit detection goes through the waiter so an elevated process — which has
+	// no *exec.Cmd at all — feeds the same status transitions below.
+	waiter := process.exitWaiter()
+	if waiter == nil {
+		log.Printf("Process %s has no way to observe termination; stopping monitoring", processID)
+		return
+	}
+
+	err := waiter.Wait()
+
+	// errWaitAbandoned means this application stopped watching, not that the
+	// process failed. Leave the status alone: the game is still running.
+	if errors.Is(err, errWaitAbandoned) {
+		log.Printf("Stopped monitoring process %s", processID)
+		return
+	}
 
 	im.processLock.Lock()
 	defer im.processLock.Unlock()

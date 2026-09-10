@@ -4,8 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"syscall"
 	"testing"
+	"time"
+
+	"github.com/Chronicle20/atlas-tray/config"
 )
 
 // TestElevationErrorsAreClassifiedByCode proves classification reads the
@@ -147,5 +151,183 @@ func TestElevationErrorTypeOrdinalsAreAppended(t *testing.T) {
 	}
 	if got := LaunchErrorElevationCancelled.String(); got != "Elevation Cancelled" {
 		t.Errorf("LaunchErrorElevationCancelled.String() = %q, want %q", got, "Elevation Cancelled")
+	}
+}
+
+// fakeWaiter drives the monitor goroutine without a real OS process, which is
+// how the elevated launch path's monitoring is tested on Linux.
+type fakeWaiter struct {
+	delay     time.Duration
+	err       error
+	pid       int
+	cancelled chan struct{}
+	once      sync.Once
+}
+
+func newFakeWaiter(delay time.Duration, err error, pid int) *fakeWaiter {
+	return &fakeWaiter{delay: delay, err: err, pid: pid, cancelled: make(chan struct{})}
+}
+
+func (w *fakeWaiter) Wait() error {
+	select {
+	case <-time.After(w.delay):
+		return w.err
+	case <-w.cancelled:
+		return errWaitAbandoned
+	}
+}
+
+func (w *fakeWaiter) PID() int { return w.pid }
+
+func (w *fakeWaiter) Cancel() { w.once.Do(func() { close(w.cancelled) }) }
+
+// TestExitCodeErrorSatisfiesExitCoder proves an elevated process's exit code
+// reaches categorizeRuntimeError, which previously type-asserted *exec.ExitError
+// — a type no handle-waited process can ever produce.
+func TestExitCodeErrorSatisfiesExitCoder(t *testing.T) {
+	var err error = exitCodeError{code: 126}
+
+	coder, ok := err.(exitCoder)
+	if !ok {
+		t.Fatal("exitCodeError does not satisfy exitCoder")
+	}
+	if coder.ExitCode() != 126 {
+		t.Errorf("ExitCode() = %d, want 126", coder.ExitCode())
+	}
+	if got := err.Error(); got != "exit status 126" {
+		t.Errorf("Error() = %q, want %q", got, "exit status 126")
+	}
+}
+
+// TestCategorizeRuntimeErrorReadsElevatedExitCode is the discriminating test
+// for widening the assertion: with the old err.(*exec.ExitError) assertion this
+// falls through to "Process terminated unexpectedly" with no exit code at all.
+func TestCategorizeRuntimeErrorReadsElevatedExitCode(t *testing.T) {
+	manager := NewInstallationManager(nil)
+	defer manager.Shutdown()
+
+	launchErr := manager.categorizeRuntimeError(exitCodeError{code: 126})
+
+	if launchErr.Type != LaunchErrorPermissionDenied {
+		t.Errorf("Type = %v (%s), want LaunchErrorPermissionDenied", launchErr.Type, launchErr.Type.String())
+	}
+	if launchErr.Message != "Process terminated with exit code 126" {
+		t.Errorf("Message = %q, want the exit-code message", launchErr.Message)
+	}
+}
+
+// TestMonitorSurvivesNilCmd covers FR-18: an elevated Process has no *exec.Cmd,
+// and the monitor used to call process.Cmd.Wait() unconditionally.
+func TestMonitorSurvivesNilCmd(t *testing.T) {
+	manager := NewInstallationManager(nil)
+	defer manager.Shutdown()
+
+	waiter := newFakeWaiter(10*time.Millisecond, exitCodeError{code: 1}, 4321)
+	process := &Process{
+		ID:              "p1",
+		Installation:    config.Installation{Name: "Elevated", Path: `C:\game.exe`},
+		Region:          "NA",
+		InstanceNumber:  1,
+		InstallationKey: "NA_Elevated",
+		Cmd:             nil,
+		waiter:          waiter,
+		Elevated:        true,
+		StartTime:       time.Now(),
+		Status:          ProcessStatusRunning,
+	}
+
+	manager.processLock.Lock()
+	manager.processes["p1"] = process
+	manager.processLock.Unlock()
+
+	manager.counterLock.Lock()
+	manager.instanceCounters["NA_Elevated"] = 1
+	manager.counterLock.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		manager.monitorProcessWithEarlyFailureDetection("p1")
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("monitor did not return")
+	}
+
+	manager.processLock.RLock()
+	defer manager.processLock.RUnlock()
+
+	if process.Status != ProcessStatusFailed {
+		t.Errorf("Status = %s, want Failed", process.Status.String())
+	}
+	if process.Error == nil {
+		t.Fatal("Error is nil, want a categorized runtime error")
+	}
+	if process.EndTime == nil {
+		t.Error("EndTime was not recorded")
+	}
+}
+
+// TestToInfoReportsElevatedPIDWithoutCmd covers FR-22 and the nil-Cmd guard in
+// ToInfo, which previously read PID only from p.Cmd.Process.Pid.
+func TestToInfoReportsElevatedPIDWithoutCmd(t *testing.T) {
+	process := &Process{
+		ID:       "p1",
+		Cmd:      nil,
+		waiter:   newFakeWaiter(time.Hour, nil, 9876),
+		Elevated: true,
+		Status:   ProcessStatusRunning,
+	}
+
+	info := process.ToInfo()
+	if info.PID != 9876 {
+		t.Errorf("PID = %d, want 9876", info.PID)
+	}
+	if !info.Elevated {
+		t.Error("Elevated = false, want true")
+	}
+}
+
+// TestToInfoDefaultsElevatedToFalse pins the default for normal launches.
+func TestToInfoDefaultsElevatedToFalse(t *testing.T) {
+	process := &Process{ID: "p1", Status: ProcessStatusRunning}
+
+	info := process.ToInfo()
+	if info.Elevated {
+		t.Error("Elevated = true for a normally launched process, want false")
+	}
+	if info.PID != 0 {
+		t.Errorf("PID = %d for a process with no Cmd and no waiter, want 0", info.PID)
+	}
+}
+
+// TestShutdownCancelsWaiters covers FR-20: a handle wait that nobody stops
+// strands its goroutine and its handle for the lifetime of the game.
+func TestShutdownCancelsWaiters(t *testing.T) {
+	manager := NewInstallationManager(nil)
+
+	waiter := newFakeWaiter(time.Hour, nil, 1)
+	manager.processLock.Lock()
+	manager.processes["p1"] = &Process{
+		ID:     "p1",
+		waiter: waiter,
+		Status: ProcessStatusRunning,
+	}
+	manager.processLock.Unlock()
+
+	waitReturned := make(chan error, 1)
+	go func() { waitReturned <- waiter.Wait() }()
+
+	manager.Shutdown()
+
+	select {
+	case err := <-waitReturned:
+		if !errors.Is(err, errWaitAbandoned) {
+			t.Errorf("Wait returned %v, want errWaitAbandoned", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Shutdown did not cancel the in-flight wait")
 	}
 }
