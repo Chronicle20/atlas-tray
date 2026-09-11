@@ -28,10 +28,17 @@ func TestHandleWindowClose(t *testing.T) {
 
 	// Test with minimize to tray disabled
 	t.Run("MinimizeToTrayDisabled", func(t *testing.T) {
-		// This test is tricky because we can't easily override the internal setting
-		// without exposing private fields or creating additional test helpers.
-		// The functionality works correctly as verified by manual testing and integration tests.
-		t.Skip("Skipping test that requires overriding internal settings - feature works as verified by manual testing")
+		app := withTempAppData(t)
+		attachRecordingTray(t, app)
+
+		if err := app.settingsManager.SetMinimizeToTrayOnClose(false); err != nil {
+			t.Fatalf("SetMinimizeToTrayOnClose(false) returned error: %v", err)
+		}
+
+		// With minimize-to-tray-on-close off, the close is allowed through.
+		if shouldClose := app.HandleWindowClose(); !shouldClose {
+			t.Error("Expected HandleWindowClose to return true when minimize to tray on close is disabled")
+		}
 	})
 
 	// Test with nil settings manager
@@ -157,5 +164,128 @@ func TestApp_SetThemeNilManager(t *testing.T) {
 
 	if err := app.SetTheme(config.ThemeSystem); err != nil {
 		t.Errorf("SetTheme with a nil settingsManager returned %v, want nil per existing convention", err)
+	}
+}
+
+// withTempAppData points APPDATA at a fresh temp dir for the duration of a
+// test, so SettingsManager.Load/Save touch a throwaway settings.json rather
+// than the developer's real one. Returns a loaded App.
+//
+// This is what unblocks the settings-dependent cases that app_test.go
+// previously had to skip.
+func withTempAppData(t *testing.T) *App {
+	t.Helper()
+
+	tempDir := t.TempDir()
+	originalAppData := os.Getenv("APPDATA")
+	t.Cleanup(func() { os.Setenv("APPDATA", originalAppData) })
+	os.Setenv("APPDATA", tempDir)
+
+	app := NewApp()
+	if err := app.settingsManager.Load(); err != nil {
+		t.Fatalf("Failed to load settings into temp APPDATA: %v", err)
+	}
+	return app
+}
+
+// attachRecordingTray gives the App a real TrayManager over a zero
+// WebviewWindow and records every visibility callback. A zero window's Hide()
+// is safe: it sets options.Hidden and skips InvokeSync because impl is nil
+// (wails webview_window.go:528-534), the same shape TestWindowVisibilityToggling
+// already relies on.
+//
+// Recording the callback is what makes the "returns true" assertion
+// discriminating - without it, a handleWindowMinimise that returns true and
+// forgets to hide still passes.
+func attachRecordingTray(t *testing.T, app *App) *[]bool {
+	t.Helper()
+
+	var seen []bool
+	trayManager := tray.NewTrayManager(&application.App{}, &application.WebviewWindow{})
+	trayManager.SetWindowVisibilityCallback(func(visible bool) {
+		seen = append(seen, visible)
+	})
+	app.SetTrayManager(trayManager)
+	return &seen
+}
+
+func TestHandleWindowMinimise(t *testing.T) {
+	t.Run("NilSettingsManager", func(t *testing.T) {
+		app := &App{settingsManager: nil}
+
+		if handled := app.handleWindowMinimise(); handled {
+			t.Error("handleWindowMinimise() = true with a nil settings manager, want false")
+		}
+	})
+
+	t.Run("MinimizeToTrayDisabled", func(t *testing.T) {
+		app := withTempAppData(t)
+		seen := attachRecordingTray(t, app)
+
+		if err := app.settingsManager.SetMinimizeToTray(false); err != nil {
+			t.Fatalf("SetMinimizeToTray(false) returned error: %v", err)
+		}
+
+		if handled := app.handleWindowMinimise(); handled {
+			t.Error("handleWindowMinimise() = true with minimizeToTray false, want false")
+		}
+		if len(*seen) != 0 {
+			t.Errorf("visibility callback fired %v with minimizeToTray false, want no hide", *seen)
+		}
+	})
+
+	t.Run("MinimizeToTrayEnabled", func(t *testing.T) {
+		app := withTempAppData(t)
+		seen := attachRecordingTray(t, app)
+
+		if !app.settingsManager.GetMinimizeToTray() {
+			t.Fatal("expected minimizeToTray to default to true")
+		}
+
+		if handled := app.handleWindowMinimise(); !handled {
+			t.Error("handleWindowMinimise() = false with minimizeToTray true, want true")
+		}
+		if len(*seen) != 1 || (*seen)[0] != false {
+			t.Errorf("visibility callback saw %v, want exactly one false - the window was not hidden", *seen)
+		}
+	})
+}
+
+// TestMinimizeAndCloseSettingsAreIndependent covers the PRD's four-combination
+// requirement. The two settings are separate booleans over separate code
+// paths; this is the test that fails if either handler reads the other's key.
+func TestMinimizeAndCloseSettingsAreIndependent(t *testing.T) {
+	cases := []struct {
+		name           string
+		minimizeToTray bool
+		toTrayOnClose  bool
+		wantMinHandled bool
+		wantAllowClose bool
+	}{
+		{"BothEnabled", true, true, true, false},
+		{"MinimizeOnly", true, false, true, true},
+		{"CloseOnly", false, true, false, false},
+		{"BothDisabled", false, false, false, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := withTempAppData(t)
+			attachRecordingTray(t, app)
+
+			if err := app.settingsManager.SetMinimizeToTray(tc.minimizeToTray); err != nil {
+				t.Fatalf("SetMinimizeToTray returned error: %v", err)
+			}
+			if err := app.settingsManager.SetMinimizeToTrayOnClose(tc.toTrayOnClose); err != nil {
+				t.Fatalf("SetMinimizeToTrayOnClose returned error: %v", err)
+			}
+
+			if got := app.handleWindowMinimise(); got != tc.wantMinHandled {
+				t.Errorf("handleWindowMinimise() = %v, want %v", got, tc.wantMinHandled)
+			}
+			if got := app.HandleWindowClose(); got != tc.wantAllowClose {
+				t.Errorf("HandleWindowClose() = %v, want %v", got, tc.wantAllowClose)
+			}
+		})
 	}
 }

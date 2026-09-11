@@ -317,6 +317,38 @@ func (a *App) HandleWindowClose() bool {
 	return true // Allow normal window close
 }
 
+// handleWindowMinimise reports whether a minimise request was turned into a
+// hide-to-tray. true means the caller must swallow the minimise; false means
+// let Windows minimise normally.
+//
+// Note the return value means the opposite of HandleWindowClose's, which
+// reports "allow the close". This one reports "I handled it". They are not
+// interchangeable.
+//
+// It cannot fail, so it returns a plain bool - the Win32 interceptor that calls
+// it has no error path to swallow.
+//
+// Unexported for the same reason as setQuitFunc: its only caller is
+// minimizeGate in package main, and nothing in the frontend calls it. Exporting
+// it would add a method to the generated JS surface that no caller uses, and
+// oblige every future signature change to go through `wails3 generate
+// bindings`.
+func (a *App) handleWindowMinimise() bool {
+	if a.settingsManager == nil {
+		log.Println("No settings manager available, allowing normal minimise")
+		return false
+	}
+
+	if !a.settingsManager.GetMinimizeToTray() {
+		log.Println("Minimise to tray disabled, allowing normal minimise")
+		return false
+	}
+
+	a.HideMainWindow()
+	log.Println("Window hidden to tray instead of minimising")
+	return true
+}
+
 // LaunchInstallation launches a MapleStory installation by region and installation index.
 //
 // The LaunchResult, not the error, is how the frontend distinguishes a normal
