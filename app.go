@@ -339,6 +339,11 @@ func (a *App) handleWindowMinimise() bool {
 		return false
 	}
 
+	if a.trayManager == nil {
+		log.Println("No tray manager available, allowing normal minimise")
+		return false
+	}
+
 	if !a.settingsManager.GetMinimizeToTray() {
 		log.Println("Minimise to tray disabled, allowing normal minimise")
 		return false

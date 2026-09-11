@@ -24,7 +24,7 @@ const (
 // minimise. Kept as a free function so the bit twiddling is unit-testable off
 // Windows, which is where this repo's win32 mistakes have historically hidden.
 func isMinimizeSysCommand(msg uint32, wParam uintptr) bool {
-	return msg == wmSysCommand && wParam&scMask == scMinimize
+	return msg == wmSysCommand && wParam&0xFFFF&scMask == scMinimize
 }
 
 // minimizeGate turns the minimise button into a hide-to-tray.

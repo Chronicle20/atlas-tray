@@ -177,9 +177,7 @@ func withTempAppData(t *testing.T) *App {
 	t.Helper()
 
 	tempDir := t.TempDir()
-	originalAppData := os.Getenv("APPDATA")
-	t.Cleanup(func() { os.Setenv("APPDATA", originalAppData) })
-	os.Setenv("APPDATA", tempDir)
+	t.Setenv("APPDATA", tempDir)
 
 	app := NewApp()
 	if err := app.settingsManager.Load(); err != nil {
@@ -215,6 +213,20 @@ func TestHandleWindowMinimise(t *testing.T) {
 
 		if handled := app.handleWindowMinimise(); handled {
 			t.Error("handleWindowMinimise() = true with a nil settings manager, want false")
+		}
+	})
+
+	t.Run("NilTrayManager", func(t *testing.T) {
+		app := withTempAppData(t)
+		// Don't attach a tray manager: HideMainWindow would be a silent no-op,
+		// so handleWindowMinimise must not report "handled" for it.
+
+		if !app.settingsManager.GetMinimizeToTray() {
+			t.Fatal("expected minimizeToTray to default to true")
+		}
+
+		if handled := app.handleWindowMinimise(); handled {
+			t.Error("handleWindowMinimise() = true with a nil tray manager, want false")
 		}
 	})
 

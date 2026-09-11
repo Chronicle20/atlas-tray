@@ -84,8 +84,12 @@ func (mm *MigrationManager) MigrateSettings() (*Settings, error) {
 		return nil, fmt.Errorf("failed to read settings file: %w", err)
 	}
 
-	// Try to parse as versioned settings first
-	var wrapper SettingsWrapper
+	// Try to parse as versioned settings first. Seed Data with the same
+	// defaults Settings.UnmarshalJSON applies, so a wrapper with a version but
+	// no "data" key (or a "data" key that omits minimizeToTray) still ends up
+	// with the documented default rather than the zero value silently
+	// surviving to the next save.
+	wrapper := SettingsWrapper{Data: Settings{MinimizeToTray: true}}
 	if err := json.Unmarshal(data, &wrapper); err == nil {
 		// Check if this is actually a legacy settings that parsed as a wrapper
 		if wrapper.Version == 0 {

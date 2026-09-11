@@ -22,6 +22,10 @@ func TestIsMinimizeSysCommand(t *testing.T) {
 		// use, so a real SC_MINIMIZE frequently arrives with them set.
 		{"MinimizeWithReservedLowBits", wmSysCommand, 0xF024, true},
 		{"MinimizeWithAllLowBits", wmSysCommand, 0xF02F, true},
+		// A real SC_MINIMIZE with a bit set above the low word must still be
+		// recognized: scMask must be applied to the low word, not the raw
+		// uintptr, or this case would wrongly fail to match.
+		{"MinimizeWithHighBitAboveLowWord", wmSysCommand, 0x0001F020, true},
 		{"Restore", wmSysCommand, 0xF120, false},
 		{"Maximize", wmSysCommand, 0xF030, false},
 		{"Close", wmSysCommand, 0xF060, false},
