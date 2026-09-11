@@ -563,3 +563,50 @@ func TestSettingsManager_LegacyFlatFileDefaultsMinimizeToTray(t *testing.T) {
 		t.Errorf("Window = %+v, want x=11 y=22 w=640 h=480 visible=true", s.Window)
 	}
 }
+
+// TestSettingsManager_MinimizeToTrayAccessors round-trips the setter through
+// disk. Asserting only the in-memory getter would pass even if saveLocked were
+// never called, which is the failure that would strand the setting for the next
+// launch.
+func TestSettingsManager_MinimizeToTrayAccessors(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_mtt_accessors")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	sm := NewSettingsManager()
+	if err := sm.Load(); err != nil {
+		t.Fatalf("Load() returned error: %v", err)
+	}
+
+	if got := sm.GetMinimizeToTray(); got != true {
+		t.Errorf("GetMinimizeToTray() = %v on a fresh install, want true", got)
+	}
+
+	if err := sm.SetMinimizeToTray(false); err != nil {
+		t.Fatalf("SetMinimizeToTray(false) returned error: %v", err)
+	}
+	if got := sm.GetMinimizeToTray(); got != false {
+		t.Errorf("GetMinimizeToTray() = %v after SetMinimizeToTray(false), want false", got)
+	}
+
+	reloaded := NewSettingsManager()
+	if err := reloaded.Load(); err != nil {
+		t.Fatalf("Load() in a second manager returned error: %v", err)
+	}
+	if got := reloaded.GetMinimizeToTray(); got != false {
+		t.Errorf("GetMinimizeToTray() = %v after reload, want false - the setter did not persist", got)
+	}
+
+	if err := sm.SetMinimizeToTray(true); err != nil {
+		t.Fatalf("SetMinimizeToTray(true) returned error: %v", err)
+	}
+	if got := sm.GetMinimizeToTray(); got != true {
+		t.Errorf("GetMinimizeToTray() = %v after SetMinimizeToTray(true), want true", got)
+	}
+}
