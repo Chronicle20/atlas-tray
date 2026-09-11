@@ -169,10 +169,14 @@ func iconToImage(hIcon uintptr) (*image.RGBA, error) {
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 
 	for y := 0; y < height; y++ {
-		// GetBitmapBits returns bottom-up rows; bmWidthBytes is the real
-		// stride, including GDI's row padding. Computing it from the width
-		// instead is the classic way to get a sheared image.
-		srcRow := (height - 1 - y) * colorStride
+		// GetBitmapBits copies a DDB's bits in the device's own layout, which
+		// is top-down: scanline 0 is the top of the icon. (It is GetDIBits
+		// with a positive biHeight that hands back bottom-up rows — reading
+		// this buffer as if it were bottom-up renders every icon vertically
+		// mirrored.) bmWidthBytes is the real stride, including GDI's row
+		// padding; computing it from the width instead is the classic way to
+		// get a sheared image.
+		srcRow := y * colorStride
 		for x := 0; x < width; x++ {
 			si := srcRow + x*bytesPerPixel
 			if si < 0 || si+bytesPerPixel > len(colorBits) {
@@ -270,14 +274,18 @@ func allAlphaZero(bits []byte, bmp bitmapInfo) bool {
 }
 
 // maskAlphaAt reads the AND mask bit for a top-down (x, y) and converts it to
-// alpha. The mask is a 1-bpp bottom-up bitmap; a set bit means transparent.
+// alpha. The mask is a 1-bpp bitmap whose rows GetBitmapBits returns top-down,
+// exactly like the colour bitmap above; a set bit means transparent.
 func maskAlphaAt(bits []byte, bmp bitmapInfo, x, y, height int) (byte, error) {
 	stride := int(bmp.bmWidthBytes)
 	// The mask bitmap for an icon is 2*height tall (AND mask then XOR mask) for
 	// classic icons, but GetIconInfo hands back a mask whose height matches the
-	// icon when a colour bitmap is present. Index from the bottom of the first
-	// `height` rows either way.
-	row := (height - 1 - y) * stride
+	// icon when a colour bitmap is present. The AND mask is the first `height`
+	// rows either way, so a top-down index lands in it regardless.
+	if y < 0 || y >= height {
+		return 0, fmt.Errorf("mask row %d is outside the icon's %d rows", y, height)
+	}
+	row := y * stride
 	i := row + x/8
 	if row < 0 || i >= len(bits) {
 		return 0, fmt.Errorf("mask bitmap is shorter than its declared geometry")
