@@ -46,6 +46,16 @@ func TestIsMinimizeSysCommand(t *testing.T) {
 // TestMinimizeGatePassThrough covers every route by which the gate declines to
 // consume a message. All of them return (0, false), which is what leaves the
 // message entirely alone.
+//
+// None of these cases exercises intercept's recover(): every reachable
+// nil/zero-value combination is caught by an explicit guard in hideToTray
+// before any dereference that could panic, including NativeWindow() on a zero
+// *application.WebviewWindow (it short-circuits on w.impl == nil and returns
+// nil - verified against wails/v3@v3.0.0-beta.20 webview_window.go:1660-1665).
+// The recover wrapper in intercept therefore has no test-reachable trigger
+// today; it is defence-in-depth against a future change to NativeWindow(),
+// TrayManager.HideMainWindow(), or handleWindowMinimise() introducing an
+// unguarded dereference, not a path this suite can currently force.
 func TestMinimizeGatePassThrough(t *testing.T) {
 	const someHWND = uintptr(0x1234)
 
