@@ -52,7 +52,13 @@ func main() {
 	// 'Assets' configures the asset server with the 'FS' variable pointing to the frontend files.
 	// 'Services' contains the main application service.
 	// 'Mac' options tailor the application when running an macOS.
-	app := createAppWithBuildOptions(appService)
+	// The gate is constructed before the application because the interceptor
+	// closure has to be in Options at application.New time. Its window and
+	// trayAvailable fields are filled in below, once both exist - see the
+	// ordering note on minimizeGate.
+	gate := &minimizeGate{app: appService}
+
+	app := createAppWithBuildOptions(appService, gate)
 
 	// Create a new window with the necessary options using saved window state.
 	// 'Title' is the title of the window.
@@ -167,6 +173,23 @@ func main() {
 			e.Cancel()
 		}
 	})
+
+	// Turn the minimise button into "hide to tray", the counterpart of the
+	// close hook above.
+	//
+	// Unlike close, this cannot be a Wails event: events.Windows.WindowMinimise
+	// is emitted from the SIZE_MINIMIZED arm (webview_window_windows.go:1827),
+	// i.e. after Windows has already animated the window into the taskbar.
+	// Consuming SC_MINIMIZE in the WndProcInterceptor is what makes it
+	// flash-free. The mechanics live in minimize.go.
+	//
+	// Both fields are written here, before app.Run(), on the goroutine that
+	// calls it - which is the ordering minimizeGate documents as required.
+	//
+	// With no tray the interception is disabled entirely: hiding a window with
+	// no icon to restore it from would make the app unreachable (FR-6).
+	gate.window = mainWindow
+	gate.trayAvailable = trayErr == nil
 
 	// Run the application. This blocks until the application has been exited.
 	err := app.Run()

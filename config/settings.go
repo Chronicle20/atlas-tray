@@ -166,6 +166,17 @@ func (sm *SettingsManager) GetMinimizeToTrayOnClose() bool {
 	return sm.settings.MinimizeToTrayOnClose
 }
 
+// GetMinimizeToTray reports whether the minimise button should hide the window
+// to the tray. Read from the Win32 message loop's UI thread inside the minimise
+// interceptor while SetMinimizeToTray may be writing, so the RLock is
+// load-bearing rather than ceremonial.
+func (sm *SettingsManager) GetMinimizeToTray() bool {
+	sm.mu.RLock()
+	defer sm.mu.RUnlock()
+
+	return sm.settings.MinimizeToTray
+}
+
 // GetDebugConsole reports whether the debug console should be opened at startup.
 // There is no setter: this is turned on by editing settings.json by hand, and is
 // read once during startup before the window exists.
@@ -182,6 +193,15 @@ func (sm *SettingsManager) SetMinimizeToTrayOnClose(minimize bool) error {
 	defer sm.mu.Unlock()
 
 	sm.settings.MinimizeToTrayOnClose = minimize
+	return sm.saveLocked()
+}
+
+// SetMinimizeToTray updates the minimise-to-tray setting and saves.
+func (sm *SettingsManager) SetMinimizeToTray(minimize bool) error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	sm.settings.MinimizeToTray = minimize
 	return sm.saveLocked()
 }
 

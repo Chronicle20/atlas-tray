@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -86,6 +87,13 @@ type Settings struct {
 	ConfigPath            string      `json:"configPath"`            // Full path to the config.json file
 	Window                WindowState `json:"window"`                // Window state (position and size)
 	MinimizeToTrayOnClose bool        `json:"minimizeToTrayOnClose"` // Whether to minimize to tray when closing
+
+	// MinimizeToTray hides the window to the tray when the minimise button is
+	// pressed, instead of sending it to the taskbar. Distinct from
+	// MinimizeToTrayOnClose, which governs the close button; all four
+	// combinations are valid. Defaults to true - see UnmarshalJSON.
+	MinimizeToTray bool `json:"minimizeToTray"`
+
 	// DebugConsole opens a console window at startup and sends the log there.
 	// Off by default: a production build is linked with -H windowsgui and has
 	// no console, which is why a failure inside Wails startup is invisible
@@ -111,9 +119,43 @@ func DefaultSettings() *Settings {
 			Visible: false, // Default to hidden since app starts in tray
 		},
 		MinimizeToTrayOnClose: true,
+		MinimizeToTray:        true,
 		DebugConsole:          false,
 		Theme:                 ThemeLight,
 	}
+}
+
+// UnmarshalJSON decodes settings with defaults pre-seeded, so a key that is
+// absent from settings.json keeps its default instead of collapsing to Go's
+// zero value.
+//
+// This exists for MinimizeToTray specifically (FR-14): it defaults to true, and
+// without this hook an existing settings.json written before the field was
+// introduced would load as false and then be saved back as false - a plausible
+// zero value surviving a missing-key path and reaching disk, which is this
+// codebase's characteristic defect.
+//
+// Both of MigrationManager's decode paths - the versioned wrapper's Data field
+// and the legacy flat decode (migration.go:88, :110) - go through this method,
+// so neither needs its own default handling and a future third path cannot
+// forget it.
+//
+// Deliberately scoped: the seed contains only MinimizeToTray. Seeding the whole
+// of DefaultSettings() would silently change the missing-key behaviour of
+// MinimizeToTrayOnClose, Theme, and the window geometry.
+//
+// Any future field whose default is not its zero value MUST be seeded here.
+func (s *Settings) UnmarshalJSON(data []byte) error {
+	// A distinct type breaks the recursion; it has identical fields and tags.
+	type settingsWire Settings
+
+	wire := settingsWire{MinimizeToTray: true}
+	if err := json.Unmarshal(data, &wire); err != nil {
+		return err
+	}
+
+	*s = Settings(wire)
+	return nil
 }
 
 // clone returns a deep copy of the configuration, including the installation

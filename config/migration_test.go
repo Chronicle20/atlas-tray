@@ -117,6 +117,37 @@ func TestMigrationManager_MigrateSettings_LegacyToV1(t *testing.T) {
 	}
 }
 
+// TestMigrationManager_MigrateSettings_VersionedNoDataKey covers a third decode
+// path that bypasses Settings.UnmarshalJSON entirely: a settings.json shaped
+// like {"version":1} with no "data" key at all. json.Unmarshal into the
+// wrapper leaves Data at whatever it was seeded with rather than invoking
+// Settings.UnmarshalJSON, so if the wrapper isn't pre-seeded, MinimizeToTray
+// silently lands as false and would be written back to disk on the next save.
+func TestMigrationManager_MigrateSettings_VersionedNoDataKey(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_migration_settings_no_data_test")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	configPath := filepath.Join(tempDir, "config.json")
+	settingsPath := filepath.Join(tempDir, "settings.json")
+
+	if err := os.WriteFile(settingsPath, []byte(`{"version":1}`), 0644); err != nil {
+		t.Fatalf("Failed to write settings with no data key: %v", err)
+	}
+
+	mm := NewMigrationManager(configPath, settingsPath)
+	migratedSettings, err := mm.MigrateSettings()
+	if err != nil {
+		t.Fatalf("Failed to migrate settings with no data key: %v", err)
+	}
+
+	if !migratedSettings.MinimizeToTray {
+		t.Error("MinimizeToTray = false for a versioned settings file with no data key, want default true")
+	}
+}
+
 func TestMigrationManager_SaveVersionedConfig(t *testing.T) {
 	tempDir, err := os.MkdirTemp("", "maplauncher_versioned_config_test")
 	if err != nil {

@@ -442,3 +442,12 @@ func TestDefaultSettingsTheme(t *testing.T) {
 		t.Errorf("DefaultSettings().Theme = %q, want %q", got, ThemeLight)
 	}
 }
+
+// TestDefaultSettingsMinimizeToTray covers FR-14 for the no-file case:
+// MigrateSettings returns DefaultSettings() when settings.json is absent
+// (config/migration.go:76-79), so this is the only guard for a fresh install.
+func TestDefaultSettingsMinimizeToTray(t *testing.T) {
+	if got := DefaultSettings().MinimizeToTray; got != true {
+		t.Errorf("DefaultSettings().MinimizeToTray = %v, want true", got)
+	}
+}
