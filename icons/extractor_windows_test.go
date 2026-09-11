@@ -123,3 +123,87 @@ func TestExtractIconImage_SystemExecutablesAreErrorOrRealIcon(t *testing.T) {
 		})
 	}
 }
+
+// bgraBitmap builds a bitmapInfo and buffer for a 32-bpp BGRA bitmap from rows
+// given top-down, with `pad` extra stride bytes per row so the tests also
+// exercise the bmWidthBytes-vs-width distinction. `rows[0]` is written to the
+// buffer's first scanline, which is exactly the convention under test.
+func bgraBitmap(width, height, pad int, rows [][4]byte) (bitmapInfo, []byte) {
+	stride := width*4 + pad
+	bmp := bitmapInfo{
+		bmWidth:      int32(width),
+		bmHeight:     int32(height),
+		bmWidthBytes: int32(stride),
+		bmPlanes:     1,
+		bmBitsPixel:  32,
+	}
+	bits := make([]byte, stride*height)
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			px := rows[y]
+			copy(bits[y*stride+x*4:], px[:])
+		}
+	}
+	return bmp, bits
+}
+
+// TestDecodeIconBitmaps_RowsAreTopDown is the regression lock on this file's
+// row orientation. The two rows are deliberately different colours, so reading
+// the buffer bottom-up - which is what shipped, and what rendered every
+// installation icon upside down - swaps them and fails the test. A test using
+// a vertically symmetric image would pass under either indexing and prove
+// nothing.
+func TestDecodeIconBitmaps_RowsAreTopDown(t *testing.T) {
+	// BGRA, opaque. Top row red, bottom row blue.
+	red := [4]byte{0x00, 0x00, 0xFF, 0xFF}
+	blue := [4]byte{0xFF, 0x00, 0x00, 0xFF}
+	bmp, bits := bgraBitmap(2, 2, 4, [][4]byte{red, blue})
+
+	img, err := decodeIconBitmaps(bmp, bits, bitmapInfo{}, nil, false)
+	if err != nil {
+		t.Fatalf("decodeIconBitmaps: %v", err)
+	}
+
+	for x := 0; x < 2; x++ {
+		if got := img.RGBAAt(x, 0); got.R != 0xFF || got.B != 0x00 {
+			t.Errorf("top row at x=%d is %v; want red - rows are being read bottom-up", x, got)
+		}
+		if got := img.RGBAAt(x, 1); got.B != 0xFF || got.R != 0x00 {
+			t.Errorf("bottom row at x=%d is %v; want blue - rows are being read bottom-up", x, got)
+		}
+	}
+}
+
+// TestDecodeIconBitmaps_MaskIsTopDown pins the AND mask to the same
+// orientation as the colour bitmap. A mask read in the opposite direction
+// would knock out the wrong half of the icon - a subtler failure than a
+// mirrored image, since the colours stay put.
+func TestDecodeIconBitmaps_MaskIsTopDown(t *testing.T) {
+	// A 24-bpp colour bitmap forces the AND-mask path (see useMask in
+	// iconToImage); every pixel is the same colour so only alpha can vary.
+	colorBmp := bitmapInfo{bmWidth: 2, bmHeight: 2, bmWidthBytes: 8, bmPlanes: 1, bmBitsPixel: 24}
+	colorBits := make([]byte, 16)
+	for i := range colorBits {
+		colorBits[i] = 0x80
+	}
+
+	// 1-bpp mask, DWORD-aligned stride. A set bit means transparent, so the
+	// top row is transparent and the bottom row opaque.
+	maskBmp := bitmapInfo{bmWidth: 2, bmHeight: 2, bmWidthBytes: 4, bmPlanes: 1, bmBitsPixel: 1}
+	maskBits := make([]byte, 8)
+	maskBits[0] = 0xC0 // row 0: both pixels' high bits set
+
+	img, err := decodeIconBitmaps(colorBmp, colorBits, maskBmp, maskBits, true)
+	if err != nil {
+		t.Fatalf("decodeIconBitmaps: %v", err)
+	}
+
+	for x := 0; x < 2; x++ {
+		if got := img.RGBAAt(x, 0).A; got != 0x00 {
+			t.Errorf("top row alpha at x=%d is %d; want 0 - the mask is being read bottom-up", x, got)
+		}
+		if got := img.RGBAAt(x, 1).A; got != 0xFF {
+			t.Errorf("bottom row alpha at x=%d is %d; want 255 - the mask is being read bottom-up", x, got)
+		}
+	}
+}

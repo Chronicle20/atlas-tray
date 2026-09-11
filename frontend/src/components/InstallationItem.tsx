@@ -89,7 +89,7 @@ export function InstallationItem({
     <div 
       ref={setNodeRef} 
       style={style}
-      className={`group flex items-center justify-between p-3 bg-background rounded border transition-colors ${
+      className={`flex items-center justify-between p-3 bg-background rounded border transition-colors ${
         isDragging ? 'opacity-50 z-10' : 'hover:bg-accent'
       }`}
     >
@@ -140,7 +140,9 @@ export function InstallationItem({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 opacity-100 group-hover:opacity-100 md:opacity-0 transition-opacity">
+      {/* Always visible. These were previously revealed on hover, which made
+          the row's controls appear and disappear as the pointer moved. */}
+      <div className="flex items-center gap-2">
         {onEdit && (
           <Button 
             variant="ghost" 

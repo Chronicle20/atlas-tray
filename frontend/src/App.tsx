@@ -359,7 +359,7 @@ function App() {
     <div className="min-h-screen bg-background p-6">
       <header className="flex items-center justify-between mb-8">
         <div className="flex items-center gap-4">
-          <img src="/wails.png" className="h-12 w-12" alt="MapleStory Launcher"/>
+          <img src="/appicon.png" className="h-12 w-12" alt="MapleStory Launcher"/>
           <div>
             <h1 className="text-2xl font-bold text-foreground">MapleStory Launcher</h1>
             <p className="text-sm text-muted-foreground">Manage your MapleStory installations</p>
@@ -367,37 +367,40 @@ function App() {
         </div>
         
         <div className="flex items-center gap-2">
+          {/* Every header control is size="icon" (h-9 w-9) so the row reads as
+              one set of equal squares; the label each one used to carry now
+              lives in title + aria-label. ThemeToggle is already size="icon"
+              and sets the size the others match. */}
           {!isElevated && (
             <Button
               onClick={handleRestartAsAdministrator}
               variant="outline"
-              size="sm"
+              size="icon"
               disabled={restartingAsAdmin}
-              className="flex items-center gap-2"
               title="Restart atlas-tray with administrator rights"
               aria-label="Restart as administrator"
             >
               <ShieldAlert className="w-4 h-4" />
-              Restart as admin
             </Button>
           )}
           <ThemeToggle />
           <Button
             onClick={loadConfig}
             variant="outline"
-            size="sm"
+            size="icon"
             disabled={loading}
-            className="flex items-center gap-2"
+            title="Refresh installations"
+            aria-label="Refresh installations"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
           </Button>
-          <Button 
-            onClick={handleAddInstallation} 
-            className="flex items-center gap-2"
+          <Button
+            onClick={handleAddInstallation}
+            size="icon"
+            title="Add installation"
+            aria-label="Add installation"
           >
             <Plus className="w-4 h-4" />
-            Add Installation
           </Button>
         </div>
       </header>

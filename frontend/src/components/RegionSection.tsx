@@ -111,7 +111,7 @@ export function RegionSection({
         <div className="flex items-center gap-2">
           <button
             onClick={handleOpenRenameDialog}
-            className="p-1 cursor-pointer hover:bg-accent rounded transition-colors opacity-0 group-hover:opacity-100"
+            className="p-1 cursor-pointer hover:bg-accent rounded transition-colors"
             title="Rename region"
           >
             <Edit3 className="w-4 h-4 text-muted-foreground" />

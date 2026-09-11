@@ -1,0 +1,42 @@
+{
+  "scope": ["icons"],
+  "date": "2026-09-10",
+  "host": "linux",
+  "build": "pass",
+  "testsPassed": 3,
+  "testsFailed": 0,
+  "overallStatus": "needs-work",
+  "packages": [
+    {
+      "name": "icons",
+      "checks": [
+        {"id": "GO-01", "name": "Windows-only code is build-tagged", "status": "pass", "evidence": "icons/extractor_windows.go:1"},
+        {"id": "GO-02", "name": "Non-Windows stub exists", "status": "pass", "evidence": "icons/extractor_other.go:1"},
+        {"id": "GO-03", "name": "Stub signatures match", "status": "pass", "evidence": "icons/extractor_windows.go:62 vs icons/extractor_other.go:14"},
+        {"id": "GO-04", "name": "Stubs return errors, not fake success", "status": "pass", "evidence": "icons/extractor_other.go:15-17"},
+        {"id": "GO-05", "name": "No runtime OS check where a tag belongs", "status": "pass", "evidence": "no runtime.GOOS in icons/extractor_windows.go; icons/extractor_test.go:203,497 are test-skip guards only"},
+        {"id": "GO-G1", "name": "Errors wrapped with %w", "status": "n/a", "evidence": "new error at icons/extractor_windows.go:286 originates, nothing to wrap"},
+        {"id": "GO-G2", "name": "No panic reachable from a callback", "status": "pass", "evidence": "icons/extractor_windows.go:285-287 fails closed before indexing"},
+        {"id": "GO-G4", "name": "Table-driven tests added", "status": "fail", "evidence": "no test files changed in diff; icons/extractor_windows_test.go:16-47 cannot detect mirrored orientation (only checks opaque>0)"},
+        {"id": "GO-G5", "name": "Filesystem tests use t.TempDir()", "status": "n/a", "evidence": "no filesystem tests touched"},
+        {"id": "GO-15", "name": "No isolation-only tests", "status": "n/a", "evidence": "no test files changed; ./icons/... passes standalone"},
+        {"id": "GO-G6", "name": "gofmt clean", "status": "pass", "evidence": "gofmt -l icons/extractor_windows.go produced no output"},
+        {"id": "WIN32-PREMISE", "name": "GetBitmapBits top-down premise verified against vendored source or in-repo evidence", "status": "fail", "evidence": "raw syscall via icons/extractor_windows.go:22, no wrapper in golang.org/x/sys/windows (grepped all cached module versions, zero GetBitmapBits matches); claim rests solely on comment at icons/extractor_windows.go:172-178 written by the same commit"},
+        {"id": "MASK-GUARD", "name": "New guard doesn't reject a legitimate 2*height mask", "status": "pass", "evidence": "hbmColor!=0 required before useMask path (icons/extractor_windows.go:128-130); per GetIconInfo contract restated at icons/extractor_windows.go:281-284, mask height equals icon height whenever colour bitmap present; caller only passes y in [0,height) (icons/extractor_windows.go:171), matching guard at 285-287 exactly"},
+        {"id": "PREMULT", "name": "Premultiplication path unaffected", "status": "pass", "evidence": "premultiply() at icons/extractor_windows.go:256-258 untouched; allAlphaZero at icons/extractor_windows.go:262-274 untouched and was already y*stride on main"}
+      ]
+    }
+  ],
+  "unverifiable": [
+    "Whether extracted icons render right-side-up on real Windows hardware",
+    "Correctness of the GetBitmapBits top-down-for-DDB premise — no vendored source or test pins scanline orientation",
+    "icons/extractor_windows_test.go Windows-tagged tests did not execute on this host"
+  ],
+  "blocking": [
+    "GO-G4: no test added to pin the row-orientation fix; existing test cannot detect mirrored output",
+    "WIN32-PREMISE: top-down GetBitmapBits claim has no vendored-source or in-repo evidence, only a same-commit comment"
+  ],
+  "nonBlocking": [
+    "MASK-GUARD reasoning is sound but likewise rests on an asserted (not cited) GetIconInfo contract"
+  ]
+}

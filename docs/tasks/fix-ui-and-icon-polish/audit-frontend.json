@@ -1,0 +1,93 @@
+{
+  "scope": [
+    "frontend/index.html",
+    "frontend/public/appicon.png",
+    "frontend/public/wails.png",
+    "frontend/src/App.tsx",
+    "frontend/src/components/InstallationItem.tsx",
+    "frontend/src/components/RegionSection.tsx"
+  ],
+  "date": "2026-09-10",
+  "build": "blocked",
+  "buildNote": "12/12 errors are TS2307 on ungenerated frontend/bindings modules (wails3 not installed); no other type errors found. Pre-existing condition, not caused by this diff.",
+  "testRunner": "none",
+  "overallStatus": "pass",
+  "checks": [
+    {
+      "id": "FE-icon-a11y",
+      "name": "Icon-only header buttons remain accessible without visible text",
+      "status": "pass",
+      "evidence": "frontend/src/App.tsx:380-381,392-393,400-401 — each size=\"icon\" button has both title and aria-label"
+    },
+    {
+      "id": "FE-icon-a11y-consistency",
+      "name": "New label pattern matches existing icon-only-button precedent",
+      "status": "pass",
+      "evidence": "frontend/src/components/ThemeToggle.tsx:56 uses aria-label alone; new buttons add title as a superset, not a departure"
+    },
+    {
+      "id": "FE-group-removal",
+      "name": "Removing group from InstallationItem root does not orphan a group-* utility",
+      "status": "pass",
+      "evidence": "grep -n group frontend/src/components/InstallationItem.tsx returns zero matches post-diff"
+    },
+    {
+      "id": "FE-group-scope",
+      "name": "RegionSection's own group class is unaffected",
+      "status": "pass",
+      "evidence": "frontend/src/components/RegionSection.tsx:91 group class untouched; only line 114's group-hover consumer removed"
+    },
+    {
+      "id": "FE-launch-legibility",
+      "name": "Launch button still reads correctly in persistently-visible cluster",
+      "status": "pass",
+      "evidence": "frontend/src/components/InstallationItem.tsx:176-187 — Launch keeps its visible text label, unchanged by diff"
+    },
+    {
+      "id": "FE-hover-affordance",
+      "name": "No hover-only affordance survives on essential row controls",
+      "status": "pass",
+      "evidence": "frontend/src/components/InstallationItem.tsx:143-145 and frontend/src/components/RegionSection.tsx:114 both strip opacity-0/group-hover tokens, bringing the diff into compliance with the styling guideline"
+    },
+    {
+      "id": "FE-S6",
+      "name": "No speculative breakpoints added",
+      "status": "pass",
+      "evidence": "diff only removes an md: variant (InstallationItem.tsx old line md:opacity-0); no new sm:/md:/lg: classes introduced"
+    },
+    {
+      "id": "FE-wails-png-refs",
+      "name": "No remaining reference to wails.png outside docs/",
+      "status": "pass",
+      "evidence": "grep -rln wails.png . (excluding .git) returns only docs/tasks/task-001-exe-icon-extraction/audit-frontend.md"
+    },
+    {
+      "id": "FE-icon-format",
+      "name": "Replacement icon file matches its declared type",
+      "status": "pass",
+      "evidence": "frontend/public/appicon.png first 8 bytes are the PNG magic number 89 50 4e 47 0d 0a 1a 0a, matching frontend/index.html:2 type=\"image/png\""
+    },
+    {
+      "id": "FE-S1",
+      "name": "Classes composed with cn()",
+      "status": "n/a",
+      "evidence": "no new conditional class-composition logic introduced by this diff"
+    },
+    {
+      "id": "FE-C4",
+      "name": "No data fetching in leaf components",
+      "status": "n/a",
+      "evidence": "diff does not touch data flow in InstallationItem/RegionSection; unaffected"
+    }
+  ],
+  "unverified": [
+    "visual layout of header row at 800x600",
+    "hover/tab/keyboard-focus behavior through the always-visible Edit/Delete/Launch cluster",
+    "appicon.png rendering as header image and webview favicon",
+    "title tooltip rendering in the WebView2 runtime"
+  ],
+  "blocking": [],
+  "nonBlocking": [
+    "InstallationItem.tsx:155 (Edit) and :170 (Delete) are title-only with no aria-label, unlike the new header buttons and ThemeToggle which set both — pre-existing, not introduced by this diff, but worth reconciling for consistency"
+  ]
+}
