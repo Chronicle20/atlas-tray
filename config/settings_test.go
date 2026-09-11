@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -385,5 +386,180 @@ func TestSettingsManager_SetThemeRejectsInvalid(t *testing.T) {
 	// would pass.
 	if got := sm.GetTheme(); got != ThemeDark {
 		t.Errorf("after a rejected SetTheme, GetTheme() = %q, want %q", got, ThemeDark)
+	}
+}
+
+// TestSettingsManager_LoadDefaultsMinimizeToTrayWhenAbsent covers FR-14 for an
+// existing versioned file written before the field existed. This is the half
+// that fails against a naive plain-bool implementation.
+func TestSettingsManager_LoadDefaultsMinimizeToTrayWhenAbsent(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_mtt_absent")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	settingsDir := filepath.Join(tempDir, "MapleLauncher")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("Failed to create settings dir: %v", err)
+	}
+
+	// A versioned settings file with no "minimizeToTray" key at all.
+	body := `{"version":1,"data":{"configPath":"` +
+		filepath.ToSlash(filepath.Join(settingsDir, "config.json")) +
+		`","window":{"x":123,"y":234,"width":810,"height":620,"visible":true},` +
+		`"minimizeToTrayOnClose":false,"debugConsole":true,"theme":"dark"}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(body), 0644); err != nil {
+		t.Fatalf("Failed to write settings file: %v", err)
+	}
+
+	sm := NewSettingsManager()
+	if err := sm.Load(); err != nil {
+		t.Fatalf("Load() returned error for a file with no minimizeToTray key: %v", err)
+	}
+
+	if got := sm.GetSettings().MinimizeToTray; got != true {
+		t.Errorf("MinimizeToTray = %v for a file with no key, want true", got)
+	}
+
+	// FR-15: seeding the default must not disturb any other field.
+	s := sm.GetSettings()
+	if s.MinimizeToTrayOnClose != false {
+		t.Errorf("MinimizeToTrayOnClose = %v, want false (preserved from file)", s.MinimizeToTrayOnClose)
+	}
+	if s.DebugConsole != true {
+		t.Errorf("DebugConsole = %v, want true (preserved from file)", s.DebugConsole)
+	}
+	if s.Theme != ThemeDark {
+		t.Errorf("Theme = %q, want %q (preserved from file)", s.Theme, ThemeDark)
+	}
+	if s.Window.X != 123 || s.Window.Y != 234 || s.Window.Width != 810 || s.Window.Height != 620 {
+		t.Errorf("Window = %+v, want x=123 y=234 w=810 h=620 (preserved from file)", s.Window)
+	}
+	if s.Window.Visible != true {
+		t.Errorf("Window.Visible = %v, want true (preserved from file)", s.Window.Visible)
+	}
+}
+
+// TestSettingsManager_ExplicitFalseMinimizeToTraySurvivesRoundTrip is the other
+// half of the pair. It fails against a "force true on every load"
+// implementation, which the test above would happily accept. Neither half is
+// redundant.
+func TestSettingsManager_ExplicitFalseMinimizeToTraySurvivesRoundTrip(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_mtt_false")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	settingsDir := filepath.Join(tempDir, "MapleLauncher")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("Failed to create settings dir: %v", err)
+	}
+
+	body := `{"version":1,"data":{"configPath":"` +
+		filepath.ToSlash(filepath.Join(settingsDir, "config.json")) +
+		`","window":{"x":100,"y":100,"width":800,"height":600,"visible":false},` +
+		`"minimizeToTrayOnClose":true,"debugConsole":false,"theme":"light",` +
+		`"minimizeToTray":false}}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(body), 0644); err != nil {
+		t.Fatalf("Failed to write settings file: %v", err)
+	}
+
+	sm := NewSettingsManager()
+	if err := sm.Load(); err != nil {
+		t.Fatalf("Load() returned error: %v", err)
+	}
+	if got := sm.GetSettings().MinimizeToTray; got != false {
+		t.Errorf("MinimizeToTray = %v after loading an explicit false, want false", got)
+	}
+
+	// Save and reload: an explicit false must not be resurrected as true. The
+	// field has no omitempty, so Save writes the key and the reload sees it.
+	if err := sm.Save(); err != nil {
+		t.Fatalf("Save() returned error: %v", err)
+	}
+
+	reloaded := NewSettingsManager()
+	if err := reloaded.Load(); err != nil {
+		t.Fatalf("Load() after Save() returned error: %v", err)
+	}
+	if got := reloaded.GetSettings().MinimizeToTray; got != false {
+		t.Errorf("MinimizeToTray = %v after save/reload round trip, want false", got)
+	}
+
+	// Prove the key actually reached disk, rather than the reload merely
+	// happening to agree. Without this, a Save that drops the key entirely
+	// would still pass the assertion above only by accident of the default.
+	raw, err := os.ReadFile(filepath.Join(settingsDir, "settings.json"))
+	if err != nil {
+		t.Fatalf("Failed to read settings file back: %v", err)
+	}
+	if !strings.Contains(string(raw), `"minimizeToTray": false`) {
+		t.Errorf("settings.json does not contain an explicit false minimizeToTray key:\n%s", raw)
+	}
+}
+
+// TestSettingsManager_LegacyFlatFileDefaultsMinimizeToTray covers FR-15 for the
+// legacy flat form, which MigrateSettings decodes through a separate
+// json.Unmarshal call (config/migration.go:109-113). Both decode paths go
+// through Settings.UnmarshalJSON, and this test is what proves the second one
+// was not forgotten.
+func TestSettingsManager_LegacyFlatFileDefaultsMinimizeToTray(t *testing.T) {
+	tempDir, err := os.MkdirTemp("", "maplauncher_mtt_legacy")
+	if err != nil {
+		t.Fatalf("Failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempDir)
+
+	originalAppData := os.Getenv("APPDATA")
+	defer os.Setenv("APPDATA", originalAppData)
+	os.Setenv("APPDATA", tempDir)
+
+	settingsDir := filepath.Join(tempDir, "MapleLauncher")
+	if err := os.MkdirAll(settingsDir, 0755); err != nil {
+		t.Fatalf("Failed to create settings dir: %v", err)
+	}
+
+	// Legacy flat form: no "version"/"data" wrapper, no minimizeToTray key.
+	configPath := filepath.ToSlash(filepath.Join(settingsDir, "config.json"))
+	body := `{"configPath":"` + configPath +
+		`","window":{"x":11,"y":22,"width":640,"height":480,"visible":true},` +
+		`"minimizeToTrayOnClose":false,"debugConsole":true,"theme":"dark"}`
+	if err := os.WriteFile(filepath.Join(settingsDir, "settings.json"), []byte(body), 0644); err != nil {
+		t.Fatalf("Failed to write legacy settings file: %v", err)
+	}
+
+	sm := NewSettingsManager()
+	if err := sm.Load(); err != nil {
+		t.Fatalf("Load() returned error for a legacy flat file: %v", err)
+	}
+
+	s := sm.GetSettings()
+	if s.MinimizeToTray != true {
+		t.Errorf("MinimizeToTray = %v after legacy migration, want true", s.MinimizeToTray)
+	}
+	if s.ConfigPath != configPath {
+		t.Errorf("ConfigPath = %q, want %q", s.ConfigPath, configPath)
+	}
+	if s.MinimizeToTrayOnClose != false {
+		t.Errorf("MinimizeToTrayOnClose = %v, want false", s.MinimizeToTrayOnClose)
+	}
+	if s.DebugConsole != true {
+		t.Errorf("DebugConsole = %v, want true", s.DebugConsole)
+	}
+	if s.Theme != ThemeDark {
+		t.Errorf("Theme = %q, want %q", s.Theme, ThemeDark)
+	}
+	if s.Window.X != 11 || s.Window.Y != 22 || s.Window.Width != 640 || s.Window.Height != 480 || !s.Window.Visible {
+		t.Errorf("Window = %+v, want x=11 y=22 w=640 h=480 visible=true", s.Window)
 	}
 }
