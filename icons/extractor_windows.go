@@ -134,12 +134,6 @@ func iconToImage(hIcon uintptr) (*image.RGBA, error) {
 		return nil, fmt.Errorf("colour bitmap: %w", err)
 	}
 
-	width := int(colorBmp.bmWidth)
-	height := int(colorBmp.bmHeight)
-	if width <= 0 || height <= 0 {
-		return nil, fmt.Errorf("icon bitmap is %dx%d", width, height)
-	}
-
 	// Decide where alpha comes from. A 32-bpp icon carries real alpha in the
 	// high byte. A 24-bpp or palettised icon (plausible for an older
 	// MapleStory build) has a zero fourth byte for every pixel: taking that as
@@ -160,6 +154,24 @@ func iconToImage(hIcon uintptr) (*image.RGBA, error) {
 		}
 	}
 
+	return decodeIconBitmaps(colorBmp, colorBits, maskBmp, maskBits, useMask)
+}
+
+// decodeIconBitmaps converts an icon's raw colour bits, and optionally its AND
+// mask, into a premultiplied-alpha RGBA image.
+//
+// It is split out of iconToImage so that the pixel arithmetic every icon
+// depends on - row orientation, stride, and where alpha comes from - can be
+// exercised with synthetic buffers instead of a live HICON. That matters
+// specifically because the orientation here is not something the platform
+// documents: see the comment on the row loop below.
+func decodeIconBitmaps(colorBmp bitmapInfo, colorBits []byte, maskBmp bitmapInfo, maskBits []byte, useMask bool) (*image.RGBA, error) {
+	width := int(colorBmp.bmWidth)
+	height := int(colorBmp.bmHeight)
+	if width <= 0 || height <= 0 {
+		return nil, fmt.Errorf("icon bitmap is %dx%d", width, height)
+	}
+
 	colorStride := int(colorBmp.bmWidthBytes)
 	bytesPerPixel := int(colorBmp.bmBitsPixel) / 8
 	if bytesPerPixel < 3 {
@@ -169,13 +181,26 @@ func iconToImage(hIcon uintptr) (*image.RGBA, error) {
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 
 	for y := 0; y < height; y++ {
-		// GetBitmapBits copies a DDB's bits in the device's own layout, which
-		// is top-down: scanline 0 is the top of the icon. (It is GetDIBits
-		// with a positive biHeight that hands back bottom-up rows — reading
-		// this buffer as if it were bottom-up renders every icon vertically
-		// mirrored.) bmWidthBytes is the real stride, including GDI's row
-		// padding; computing it from the width instead is the classic way to
-		// get a sheared image.
+		// Scanline 0 is the TOP of the icon. Be careful with this line: it was
+		// previously (height-1-y)*colorStride, on the stated grounds that
+		// GetBitmapBits returns bottom-up rows, and that shipped every
+		// extracted icon vertically mirrored.
+		//
+		// The honest status of the top-down claim is that Microsoft does not
+		// document it. GetBitmapBits is a DDB compatibility call whose buffer
+		// layout is explicitly device-dependent, which is why the docs steer
+		// callers to GetDIBits instead. Top-down is what it observably
+		// returns here, and the mirrored-icon bug is the evidence; it is not a
+		// contract. If icon orientation ever regresses on some other machine
+		// or Windows version, do not just flip this back - switch the two
+		// readBitmap calls to GetDIBits with a negative biHeight, which *is*
+		// documented to yield top-down rows in a known 32-bpp BGRA layout, and
+		// delete the guesswork. TestDecodeIconBitmaps_RowsAreTopDown pins the
+		// current behaviour either way.
+		//
+		// bmWidthBytes is the real stride, including GDI's row padding;
+		// computing it from the width instead is the classic way to get a
+		// sheared image.
 		srcRow := y * colorStride
 		for x := 0; x < width; x++ {
 			si := srcRow + x*bytesPerPixel
