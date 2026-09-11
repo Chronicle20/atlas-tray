@@ -126,7 +126,8 @@ go test -tags=dev ./validation -count=1
     "width": 800,
     "height": 600
   },
-  "minimizeToTrayOnClose": true
+  "minimizeToTrayOnClose": true,
+  "minimizeToTray": true
 }
 ```
 
@@ -160,6 +161,10 @@ go test -tags=dev ./validation -count=1
 - `configPath`: Full path to the installations configuration file
 - `window`: Saved window state (position and size)
 - `minimizeToTrayOnClose`: Whether closing the window minimizes to tray
+- `minimizeToTray`: Whether pressing the minimize button hides the window to the
+  tray instead of the taskbar. Defaults to `true`; independent of
+  `minimizeToTrayOnClose`, so either can be turned off on its own. Editable only
+  by hand — there is no settings UI for it.
 
 #### Installation Entry
 - `name`: Display name for the installation
